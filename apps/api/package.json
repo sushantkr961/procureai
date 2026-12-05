@@ -14,9 +14,12 @@
     "db:seed": "dotenv -e ../../.env -- prisma db seed",
     "db:reset": "dotenv -e ../../.env -- prisma migrate reset --force",
     "postinstall": "prisma generate",
-    "test:integration": "dotenv -e ../../.env -- vitest run --config vitest.integration.config.ts"
+    "test:integration": "dotenv -e ../../.env -- vitest run --config vitest.integration.config.ts",
+    "rag:index": "tsx --env-file=../../.env src/scripts/indexPolicies.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1184.0",
+    "@google/genai": "^3.7.0",
     "@prisma/client": "5.22.0",
     "@procureai/shared": "workspace:*",
     "bcryptjs": "^3.0.3",
@@ -27,7 +30,8 @@
     "jsonwebtoken": "^9.0.3",
     "pino": "^9.5.0",
     "pino-http": "^10.3.0",
-    "zod": "^3.23.8"
+    "zod": "^3.23.8",
+    "zod-to-json-schema": "^3.25.2"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.7",

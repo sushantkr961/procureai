@@ -3,7 +3,7 @@
 Multi-tenant, AI-powered procurement and supplier management platform.
 Employees raise purchase requests, AI agents read supplier quotations, compare suppliers and check company policy, and a human approver always makes the final call before a purchase order is created.
 
-> Status: work in progress. Done so far: infrastructure, data model, login with roles, tenant isolation, suppliers, purchase requests with an approval lifecycle, and full demo data.
+> Status: work in progress. Done so far: infrastructure, data model, login with roles, tenant isolation, suppliers, purchase requests with an approval lifecycle, demo data, and the AI core (client, prompt-injection guard, extraction, hybrid policy retrieval, comparison, policy verification). Next: LangGraph workflow, tools, human approval, uploads, web UI.
 
 ## Stack
 
@@ -36,7 +36,8 @@ cp .env.example .env          # add GEMINI_API_KEY, or set AI_PROVIDER=mock
 pnpm install
 pnpm infra:up                 # Postgres+pgvector (port 5433), Redis, SeaweedFS
 pnpm db:migrate               # create tables
-pnpm db:seed                  # demo organizations and users
+pnpm db:seed                  # demo data
+pnpm rag:index                # chunk + embed the policy documents
 pnpm dev:api                  # http://localhost:4000/health
 pnpm test                     # unit + route tests (no database needed)
 pnpm test:integration         # database tests (needs infra:up + db:seed)
@@ -58,6 +59,22 @@ pnpm test:integration         # database tests (needs infra:up + db:seed)
 | Quotation documents | 5, in `apps/api/prisma/seed-data/quotations` |
 
 Two requests are set up for the live AI demo: **"Bearings and housings for Line 2"** (Acme) with three supplier quotations, and **"Coolant pumps for CNC cell"** (Nimbus) with two. The Apex Precision quotation contains hidden instructions aimed at the AI; the Shree Ganesh quotation prints a grand total that does not add up and asks for a 30% advance, which Acme's policy does not allow.
+
+## AI design
+
+```
+document ──▶ guard (code: injection patterns, untrusted-data boundary)
+         ──▶ extraction agent (LLM, JSON schema) ──▶ Zod validation (1 repair) ──▶ totals recomputed in code
+quotations ─▶ comparison (code: weighted scores) ──▶ explanation (LLM) ──▶ grounding check (numbers + supplier)
+purchase ───▶ hybrid retrieval (pgvector + full-text, RRF, tenant-filtered) ──▶ policy agent (LLM) ──▶ citation check
+```
+
+- **One AI client** (`src/ai/client.ts`) handles timeouts, retries with exponential backoff and jitter (rate limits, timeouts, 5xx), structured-output validation with a single repair attempt, and an `AiUsageLog` row per attempt (tokens, cost estimate, latency, error code; never prompt or document text).
+- **Providers:** Gemini (`AI_PROVIDER=gemini`) or a deterministic mock (`AI_PROVIDER=mock`) used by tests and offline demos. The mock replays recorded extractions for the five seed quotations.
+- **Money is never calculated by the model.** The model extracts line items; totals, ranking and savings come from code.
+- **Ranking is code, explanation is model.** If the model's explanation recommends a different supplier or mentions a number that is not in the data, it is discarded and a template explanation is used.
+- **Every policy finding must cite a retrieved passage.** Citations to passages that were not retrieved are removed and the finding is marked `UNVERIFIED`.
+- **Unknown suppliers are never created** from a document; an unmatched supplier name is reported as an issue.
 
 ## API (so far)
 
@@ -102,6 +119,7 @@ Filled in as the build goes. So far:
 - **Money is stored as Decimal, and totals are recomputed in code.** The quotation total from the AI is never trusted; arithmetic mismatches are recorded as extraction issues.
 - **The lifecycle is a pure function.** `decideTransition()` holds every rule (who, from which status, comment required, no self-approval) and is unit-tested without a database. The database update is conditional on the status it read, so two people acting at once cannot both win.
 - **One transitions endpoint instead of one per action.** The UI asks the API which actions the current user may take and shows only those buttons.
+- **No vector index yet.** Each organization has tens of policy chunks, so an exact pgvector scan is fast and always correct. An HNSW index would be added by migration at roughly 100k chunks.
 - **Integer money arithmetic.** Quotation totals are computed in paise; a printed total that does not add up is recorded as an issue instead of being trusted.
 - **Mock AI provider.** Tests never call a real model, so they are fast, free and repeatable.
 - **SeaweedFS for file storage.** MinIO withdrew its public Docker images in September 2026. SeaweedFS speaks the same S3 API, so the storage code uses the standard AWS S3 client and could point at real S3 without changes.

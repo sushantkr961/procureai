@@ -20,8 +20,8 @@ const EnvSchema = z.object({
   S3_BUCKET: z.string(),
   AI_PROVIDER: z.enum(["gemini", "mock"]).default("mock"),
   GEMINI_API_KEY: z.string().optional(),
-  GEMINI_CHAT_MODEL: z.string().default("gemini-2.0-flash"),
-  GEMINI_EMBEDDING_MODEL: z.string().default("text-embedding-004"),
+  GEMINI_CHAT_MODEL: z.string().default("gemini-3.5-flash"),
+  GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-001"),
   AI_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
   AI_MAX_RETRIES: z.coerce.number().int().min(0).default(3),
 });
