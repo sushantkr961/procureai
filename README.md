@@ -3,7 +3,7 @@
 Multi-tenant, AI-powered procurement and supplier management platform.
 Employees raise purchase requests, AI agents read supplier quotations, compare suppliers and check company policy, and a human approver always makes the final call before a purchase order is created.
 
-> Status: work in progress. The API is functionally complete: tenants and roles, suppliers, purchase requests, uploads, the LangGraph AI workflow with two human checkpoints, AI tools with confirmation, dashboard and AI observability. Next: web UI, evaluation report, CI.
+> Status: feature complete for the assignment's core flow (API + web app). Remaining: evaluation report, architecture diagram, CI.
 
 ## Stack
 
@@ -38,7 +38,7 @@ pnpm infra:up                 # Postgres+pgvector (port 5433), Redis, SeaweedFS
 pnpm db:migrate               # create tables
 pnpm db:seed                  # demo data
 pnpm rag:index                # chunk + embed the policy documents
-pnpm dev:api                  # http://localhost:4000/health (also runs the background worker)
+pnpm dev                      # API on :4000 (with worker) + web app on http://localhost:3000
 pnpm test                     # unit + route tests (no database needed)
 pnpm test:integration         # database, queue and full-workflow tests (needs infra:up + db:seed)
 ```
@@ -75,6 +75,20 @@ purchase ───▶ hybrid retrieval (pgvector + full-text, RRF, tenant-filter
 - **Ranking is code, explanation is model.** If the model's explanation recommends a different supplier or mentions a number that is not in the data, it is discarded and a template explanation is used.
 - **Every policy finding must cite a retrieved passage.** Citations to passages that were not retrieved are removed and the finding is marked `UNVERIFIED`.
 - **Unknown suppliers are never created** from a document; an unmatched supplier name is reported as an issue.
+
+## Web app
+
+Next.js (App Router) in `apps/web`. The browser only talks to the Next.js origin; `/api/*` is proxied to the Express API, so the session cookie is first-party and no CORS is involved. The login page has one-click demo accounts for each role.
+
+| Screen | Who | What it is for |
+|---|---|---|
+| Overview | manager, approver, admin | Figures from the brief (requests, pending approvals, orders, spend, savings, AI requests, tokens, AI cost, processing time) and the work queue for the signed-in role |
+| Purchase requests | everyone (employees see their own) | Create (draft or submit), filter, and follow a request through its lifecycle |
+| Request detail | role-dependent | Upload quotations, run the AI review, see the score breakdown, policy findings with sources and the extracted data; approve, reject or request changes; confirm the purchase order; correct extracted data |
+| Suppliers | manager, approver, admin | Search, filter, sort, add, profile with quotation history, side-by-side comparison of 2–5 suppliers |
+| Purchase orders | manager, approver, admin | Orders with their frozen approval record |
+| Policies & assistant | all roles | Policy documents (upload and indexing status) and a policy assistant that answers with sources using tool calling |
+| AI usage & settings | admin, manager | Calls, failures, tokens, cost and latency by agent and model; comparison weights (admin edits) |
 
 ## Workflow
 

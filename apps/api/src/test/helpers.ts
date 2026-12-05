@@ -53,6 +53,7 @@ export function testApp(users: StoredUser[], services: Partial<AppOptions["servi
       quotations: services.quotations ?? unused("quotations"),
       insights: services.insights ?? unused("insights"),
       assistant: services.assistant ?? unused("assistant"),
+      purchaseOrders: services.purchaseOrders ?? unused("purchaseOrders"),
     },
   });
 }

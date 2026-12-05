@@ -121,7 +121,8 @@ export function rankQuotations(quotes: QuoteFacts[], rawWeights: Weights, budget
       if (q.paymentTerms) reasons.push(`Payment: ${q.paymentTerms}`);
       reasons.push(`Supplier rating ${q.supplierRating.toFixed(1)}/5, on-time ${Math.round(q.onTimeDeliveryRate * 100)}%`);
 
-      const warnings = [...q.issues];
+      // The injection notice from extraction is replaced by the clearer one below.
+      const warnings = q.issues.filter((i) => !(q.suspicious && /instructions aimed at reviewers or AI/.test(i)));
       if (advance > 0) warnings.push(`Requires ${advance}% advance payment`);
       if (q.suspicious) warnings.push("Quotation contained instructions aimed at the AI; ranked on its numbers only");
 

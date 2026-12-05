@@ -1,0 +1,60 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+
+/*
+ * Tokens: carbon-copy purchase-order paper.
+ * Cool grey-green paper, slate ink, one ink-blue for action;
+ * green / amber / red appear only where they mean pass / warn / fail.
+ */
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+
+  --color-paper: #f4f6f5;
+  --color-sheet: #ffffff;
+  --color-ink: #17212b;
+  --color-muted: #5d6872;
+  --color-line: #d8dedb;
+  --color-line-strong: #b9c2be;
+  --color-carbon: #1e3f99;
+  --color-carbon-soft: #e6ebf7;
+  --color-pass: #0f7b5f;
+  --color-pass-soft: #e3f2ec;
+  --color-warn: #a86a12;
+  --color-warn-soft: #fbf0dc;
+  --color-fail: #b3261e;
+  --color-fail-soft: #f9e4e2;
+
+  /* Score breakdown segments: distinguishable, calm, and not the status colours. */
+  --color-seg-cost: #1e3f99;
+  --color-seg-delivery: #4f7ac7;
+  --color-seg-terms: #8aa6d9;
+  --color-seg-performance: #c3d1ec;
+}
+
+html {
+  font-feature-settings: "tnum" 1;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-carbon);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

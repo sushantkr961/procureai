@@ -17,6 +17,7 @@ import type { InsightsService } from "./modules/insights/service";
 import type { QuotationService } from "./modules/quotations/service";
 import { assistantRouter, requestWorkflowRouter, workflowRouter, type AssistantHandler } from "./workflow/routes";
 import type { WorkflowService } from "./workflow/service";
+import { purchaseOrderRouter, type PurchaseOrderService } from "./modules/purchase-orders/routes";
 
 export interface AppOptions {
   webOrigin: string;
@@ -32,6 +33,7 @@ export interface AppOptions {
     quotations: QuotationService;
     insights: InsightsService;
     assistant: AssistantHandler;
+    purchaseOrders: PurchaseOrderService;
   };
 }
 
@@ -59,6 +61,7 @@ export function createApp(opts: AppOptions): Express {
   app.use("/documents", auth, documentRouter(opts.services.documents));
   app.use("/quotations", auth, quotationRouter(opts.services.quotations));
   app.use("/assistant", auth, assistantRouter(opts.services.assistant));
+  app.use("/purchase-orders", auth, purchaseOrderRouter(opts.services.purchaseOrders));
   // Mounted at the root with auth per route, so unknown paths still get a 404.
   app.use(insightsRouter(opts.services.insights, auth));
 
