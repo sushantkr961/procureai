@@ -87,11 +87,28 @@ function defaultPolicy(req: JsonRequest) {
   return { findings, requiredApprovals: approval ? "See cited approval policy" : null };
 }
 
+function defaultAssistant(req: JsonRequest) {
+  const hasResults = req.prompt.includes("Tool results so far:");
+  if (!hasResults && /polic|rule|allowed|threshold|advance|quotation/i.test(req.prompt)) {
+    const question = /Question: (.*)/.exec(req.prompt)?.[1] ?? "procurement policy";
+    return { type: "tool", tool: "search_policies", inputJson: JSON.stringify({ query: question, limit: 3 }), answer: null, sources: [] };
+  }
+  const sources = [...req.prompt.matchAll(/"source":"([^"]+)"/g)].map((m) => m[1]!);
+  return {
+    type: "answer",
+    tool: null,
+    inputJson: null,
+    answer: sources.length ? `According to ${sources[0]}, see the cited passage.` : "I could not find this in the available data.",
+    sources: [...new Set(sources)].slice(0, 3),
+  };
+}
+
 export function mockProvider(handlers: Partial<Record<AgentName, MockHandler>> = {}): LlmProvider {
   const defaults: Partial<Record<AgentName, MockHandler>> = {
     extraction: defaultExtraction,
     comparison: defaultComparison,
     policy: defaultPolicy,
+    assistant: defaultAssistant,
   };
   return {
     name: "mock",

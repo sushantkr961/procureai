@@ -1,6 +1,6 @@
 /** Provider-neutral AI interfaces. The app never talks to a vendor SDK directly. */
 
-export type AgentName = "extraction" | "comparison" | "policy" | "embedding";
+export type AgentName = "extraction" | "comparison" | "policy" | "assistant" | "embedding";
 
 export interface TokenUsage {
   promptTokens: number;

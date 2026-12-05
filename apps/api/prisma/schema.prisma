@@ -78,6 +78,12 @@ enum ApprovalDecision {
   CHANGES_REQUESTED
 }
 
+enum PendingActionStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+}
+
 enum PurchaseOrderStatus {
   DRAFT
   ISSUED
@@ -107,6 +113,7 @@ model Organization {
   purchaseOrders   PurchaseOrder[]
   aiUsage          AiUsageLog[]
   auditLogs        AuditLog[]
+  pendingActions   PendingAction[]
 }
 
 model User {
@@ -241,7 +248,7 @@ model Quotation {
   purchaseRequest   PurchaseRequest @relation(fields: [purchaseRequestId], references: [id])
   supplierId        String
   supplier          Supplier        @relation(fields: [supplierId], references: [id])
-  documentId        String?
+  documentId        String?         @unique // one quotation per uploaded document (makes extraction idempotent)
   document          Document?       @relation(fields: [documentId], references: [id])
   reference         String?
   currency          String          @default("INR")
@@ -250,6 +257,8 @@ model Quotation {
   total             Decimal?        @db.Decimal(14, 2)  // recomputed in code, not trusted from the LLM
   deliveryDays      Int?
   paymentTerms      String?
+  advancePaymentPercent Float?
+  warrantyMonths    Int?
   validUntil        DateTime?
   conditions        String[]
   extractionJson    Json?           // raw validated extraction output
@@ -353,6 +362,28 @@ model PurchaseOrder {
 
   @@unique([organizationId, number])
   @@index([organizationId, status])
+}
+
+// A data-modifying tool call proposed by AI. Nothing is executed until an
+// authorized person confirms it.
+model PendingAction {
+  id             String              @id @default(cuid())
+  organizationId String
+  organization   Organization        @relation(fields: [organizationId], references: [id])
+  workflowRunId  String?
+  tool           String
+  input          Json
+  preview        Json
+  status         PendingActionStatus @default(PENDING)
+  requestedById  String
+  decidedById    String?
+  decidedAt      DateTime?
+  comment        String?
+  result         Json?
+  createdAt      DateTime            @default(now())
+
+  @@index([organizationId, status])
+  @@index([workflowRunId])
 }
 
 model AiUsageLog {

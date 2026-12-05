@@ -3,7 +3,7 @@
 Multi-tenant, AI-powered procurement and supplier management platform.
 Employees raise purchase requests, AI agents read supplier quotations, compare suppliers and check company policy, and a human approver always makes the final call before a purchase order is created.
 
-> Status: work in progress. Done so far: infrastructure, data model, login with roles, tenant isolation, suppliers, purchase requests with an approval lifecycle, demo data, and the AI core (client, prompt-injection guard, extraction, hybrid policy retrieval, comparison, policy verification). Next: LangGraph workflow, tools, human approval, uploads, web UI.
+> Status: work in progress. The API is functionally complete: tenants and roles, suppliers, purchase requests, uploads, the LangGraph AI workflow with two human checkpoints, AI tools with confirmation, dashboard and AI observability. Next: web UI, evaluation report, CI.
 
 ## Stack
 
@@ -38,9 +38,9 @@ pnpm infra:up                 # Postgres+pgvector (port 5433), Redis, SeaweedFS
 pnpm db:migrate               # create tables
 pnpm db:seed                  # demo data
 pnpm rag:index                # chunk + embed the policy documents
-pnpm dev:api                  # http://localhost:4000/health
+pnpm dev:api                  # http://localhost:4000/health (also runs the background worker)
 pnpm test                     # unit + route tests (no database needed)
-pnpm test:integration         # database tests (needs infra:up + db:seed)
+pnpm test:integration         # database, queue and full-workflow tests (needs infra:up + db:seed)
 ```
 
 ## Demo data
@@ -76,7 +76,33 @@ purchase ───▶ hybrid retrieval (pgvector + full-text, RRF, tenant-filter
 - **Every policy finding must cite a retrieved passage.** Citations to passages that were not retrieved are removed and the finding is marked `UNVERIFIED`.
 - **Unknown suppliers are never created** from a document; an unmatched supplier name is reported as an issue.
 
-## API (so far)
+## Workflow
+
+```
+            ┌──────────── background worker (BullMQ, 3 attempts, exponential backoff) ────────────┐
+POST start ─▶ extract ──▶ compare ──▶ policy_check ──▶ await_approval ══▶ draft_po ──▶ confirm_po ══▶ done
+              (parallel,   (code rank   (RAG +          ║ approver        (AI tool       ║ procurement
+               3 at a time) + LLM why)   citations)      ║ decides         proposes PO)   ║ confirms
+                                                         ╚═ reject / request changes ═════════════════▶ done
+```
+
+- **LangGraph** orchestrates the stages. Its checkpoints are stored in Postgres (schema `langgraph`, kept apart from Prisma's tables), so a run survives restarts.
+- **Two human checkpoints** use LangGraph `interrupt()`: the approver's decision, then the procurement manager's confirmation of the purchase order. The API resumes the graph with the person's decision.
+- **Stages are idempotent.** Each stage records status, attempts, output, error and timestamps in `WorkflowStage`. A retried run skips stages that succeeded; extraction skips documents that already have a quotation, so a retry never pays for the same AI call twice.
+- **Errors are classified.** Rate limits, timeouts and outages are retried by the queue; problems a retry cannot fix (no quotations, no eligible quotes, invalid input) fail immediately with a clear message, and the run can be retried after the data is fixed.
+- **Overrides are recorded.** If the approver picks a different quotation than recommended, a comment is mandatory and the approval is stored with `overrodeAi = true`.
+
+## AI tools
+
+| Tool | Permission of the user | Changes data? |
+|---|---|---|
+| `get_supplier_info` | supplier:view | no |
+| `search_policies` | any org role | no |
+| `prepare_purchase_order` | po:create | **yes: creates a PendingAction; nothing happens until a person confirms** |
+
+Tools are used by the workflow (to prepare the PO) and by the assistant (`POST /assistant/ask`), where the model picks tools step by step (max 4). Every call is validated against the tool's schema and the *user's* permissions, whatever the model asked for. Confirmation claims the action atomically, so a double click cannot create two purchase orders.
+
+## API
 
 | Method | Path | Who |
 |---|---|---|
@@ -89,6 +115,18 @@ purchase ───▶ hybrid retrieval (pgvector + full-text, RRF, tenant-filter
 | GET | `/purchase-requests/:id` (includes the actions the caller may take) | as above |
 | POST / PATCH | `/purchase-requests`, `/purchase-requests/:id` (drafts only, requester only) | employee, manager, org admin |
 | POST | `/purchase-requests/:id/transitions` `{ action, comment }` | depends on the action |
+| POST | `/documents` (multipart: `file`, `kind`, `purchaseRequestId?`, `title?`) | by kind: quotations/contracts = manager, policies = admin/manager |
+| GET | `/documents?purchaseRequestId=&kind=` · `/documents/:id/file` | org roles (employees: own requests) |
+| GET | `/quotations/by-request/:id` · PATCH `/quotations/:id` (correction, comment required) | manager |
+| POST | `/purchase-requests/:id/workflows` (start AI workflow) · GET (history) | manager |
+| GET | `/workflows/:id` (stages, recommendation, policy findings, pending action, allowed actions) | manager, approver, admin |
+| POST | `/workflows/:id/decision` `{ decision, comment?, selectedQuotationId? }` | approver (not the requester) |
+| POST | `/workflows/:id/confirm-purchase-order` `{ confirm, comment? }` | manager |
+| POST | `/workflows/:id/retry` | manager |
+| POST | `/assistant/ask` `{ question, purchaseRequestId? }` · `/assistant/actions/:id` `{ confirm }` | org roles |
+| GET | `/dashboard` | manager, approver, admin |
+| GET | `/ai/usage?days=7` (calls, tokens, cost, latency, failures by agent and model) | admin, manager |
+| GET / PUT | `/settings/weights` (comparison weights, must sum to 1) | admin (PUT) |
 
 Purchase request lifecycle: `DRAFT → SUBMITTED → IN_REVIEW → AWAITING_APPROVAL → APPROVED → ORDERED`, with `reject` (comment required), `request_changes` (back to review) and `revise` (rejected back to draft). Nobody can approve or reject their own request.
 
@@ -119,6 +157,8 @@ Filled in as the build goes. So far:
 - **Money is stored as Decimal, and totals are recomputed in code.** The quotation total from the AI is never trusted; arithmetic mismatches are recorded as extraction issues.
 - **The lifecycle is a pure function.** `decideTransition()` holds every rule (who, from which status, comment required, no self-approval) and is unit-tested without a database. The database update is conditional on the status it read, so two people acting at once cannot both win.
 - **One transitions endpoint instead of one per action.** The UI asks the API which actions the current user may take and shows only those buttons.
+- **Uploaded files are judged by content.** A file is accepted only if its bytes are a real PDF or valid UTF-8 text with a matching extension (10 MB max). Downloads are always sent as attachments with `nosniff`, never rendered inline.
+- **Unknown suppliers stop at review.** A quotation whose supplier is not in the supplier master is not stored as a quotation; the document is marked `NEEDS_REVIEW`.
 - **No vector index yet.** Each organization has tens of policy chunks, so an exact pgvector scan is fast and always correct. An HNSW index would be added by migration at roughly 100k chunks.
 - **Integer money arithmetic.** Quotation totals are computed in paise; a printed total that does not add up is recorded as an issue instead of being trusted.
 - **Mock AI provider.** Tests never call a real model, so they are fast, free and repeatable.

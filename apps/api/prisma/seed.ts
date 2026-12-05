@@ -80,6 +80,7 @@ async function resetBusinessData() {
   // Children first. Users and organizations are kept (upserted below).
   await prisma.auditLog.deleteMany();
   await prisma.aiUsageLog.deleteMany();
+  await prisma.pendingAction.deleteMany();
   await prisma.purchaseOrder.deleteMany();
   await prisma.approval.deleteMany();
   await prisma.workflowStage.deleteMany();

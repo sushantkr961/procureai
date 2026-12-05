@@ -10,6 +10,13 @@ import { supplierRouter } from "./modules/suppliers/routes";
 import type { SupplierService } from "./modules/suppliers/service";
 import { purchaseRequestRouter } from "./modules/purchase-requests/routes";
 import type { PurchaseRequestService } from "./modules/purchase-requests/service";
+import { documentRouter } from "./modules/documents/routes";
+import type { DocumentService } from "./modules/documents/service";
+import { insightsRouter, quotationRouter } from "./modules/insights/routes";
+import type { InsightsService } from "./modules/insights/service";
+import type { QuotationService } from "./modules/quotations/service";
+import { assistantRouter, requestWorkflowRouter, workflowRouter, type AssistantHandler } from "./workflow/routes";
+import type { WorkflowService } from "./workflow/service";
 
 export interface AppOptions {
   webOrigin: string;
@@ -20,6 +27,11 @@ export interface AppOptions {
   services: {
     suppliers: SupplierService;
     purchaseRequests: PurchaseRequestService;
+    workflows: WorkflowService;
+    documents: DocumentService;
+    quotations: QuotationService;
+    insights: InsightsService;
+    assistant: AssistantHandler;
   };
 }
 
@@ -41,7 +53,14 @@ export function createApp(opts: AppOptions): Express {
   // Everything below requires a signed-in user.
   const auth = authenticate(opts.users, opts.jwtSecret);
   app.use("/suppliers", auth, supplierRouter(opts.services.suppliers));
+  app.use("/purchase-requests/:id/workflows", auth, requestWorkflowRouter(opts.services.workflows));
   app.use("/purchase-requests", auth, purchaseRequestRouter(opts.services.purchaseRequests));
+  app.use("/workflows", auth, workflowRouter(opts.services.workflows));
+  app.use("/documents", auth, documentRouter(opts.services.documents));
+  app.use("/quotations", auth, quotationRouter(opts.services.quotations));
+  app.use("/assistant", auth, assistantRouter(opts.services.assistant));
+  // Mounted at the root with auth per route, so unknown paths still get a 404.
+  app.use(insightsRouter(opts.services.insights, auth));
 
   app.use((_req, res) => {
     res.status(404).json({ error: { code: "NOT_FOUND", message: "Route not found" } });

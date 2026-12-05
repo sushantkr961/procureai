@@ -38,7 +38,8 @@ export const PERMISSIONS = {
   "ai:approve_recommendation": ["APPROVER"],
   "po:create": ["PROCUREMENT_MANAGER"],
   "po:view": ["PROCUREMENT_MANAGER", "APPROVER", "ORG_ADMIN"],
-  "observability:view": ["SUPER_ADMIN", "ORG_ADMIN"],
+  "observability:view": ["ORG_ADMIN", "PROCUREMENT_MANAGER"],
+  "assistant:use": ["ORG_ADMIN", "PROCUREMENT_MANAGER", "APPROVER", "EMPLOYEE"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
