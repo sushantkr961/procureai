@@ -5,6 +5,11 @@ import cookieParser from "cookie-parser";
 import { authRouter } from "./auth/routes";
 import type { UserRepository } from "./auth/types";
 import { HttpError } from "./lib/errors";
+import { authenticate } from "./auth/middleware";
+import { supplierRouter } from "./modules/suppliers/routes";
+import type { SupplierService } from "./modules/suppliers/service";
+import { purchaseRequestRouter } from "./modules/purchase-requests/routes";
+import type { PurchaseRequestService } from "./modules/purchase-requests/service";
 
 export interface AppOptions {
   webOrigin: string;
@@ -12,6 +17,10 @@ export interface AppOptions {
   jwtExpiresIn: string;
   secureCookies: boolean;
   users: UserRepository;
+  services: {
+    suppliers: SupplierService;
+    purchaseRequests: PurchaseRequestService;
+  };
 }
 
 export function createApp(opts: AppOptions): Express {
@@ -28,6 +37,11 @@ export function createApp(opts: AppOptions): Express {
   });
 
   app.use("/auth", authRouter(opts));
+
+  // Everything below requires a signed-in user.
+  const auth = authenticate(opts.users, opts.jwtSecret);
+  app.use("/suppliers", auth, supplierRouter(opts.services.suppliers));
+  app.use("/purchase-requests", auth, purchaseRequestRouter(opts.services.purchaseRequests));
 
   app.use((_req, res) => {
     res.status(404).json({ error: { code: "NOT_FOUND", message: "Route not found" } });

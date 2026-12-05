@@ -3,7 +3,7 @@
 Multi-tenant, AI-powered procurement and supplier management platform.
 Employees raise purchase requests, AI agents read supplier quotations, compare suppliers and check company policy, and a human approver always makes the final call before a purchase order is created.
 
-> Status: work in progress. Done so far: project skeleton, local infrastructure, data model, login with roles and tenant scoping.
+> Status: work in progress. Done so far: infrastructure, data model, login with roles, tenant isolation, suppliers, purchase requests with an approval lifecycle, and full demo data.
 
 ## Stack
 
@@ -34,12 +34,46 @@ Prerequisites: Node 20+, pnpm 9, Docker Desktop.
 ```bash
 cp .env.example .env          # add GEMINI_API_KEY, or set AI_PROVIDER=mock
 pnpm install
-pnpm infra:up                 # Postgres+pgvector, Redis, SeaweedFS
+pnpm infra:up                 # Postgres+pgvector (port 5433), Redis, SeaweedFS
 pnpm db:migrate               # create tables
 pnpm db:seed                  # demo organizations and users
 pnpm dev:api                  # http://localhost:4000/health
-pnpm test
+pnpm test                     # unit + route tests (no database needed)
+pnpm test:integration         # database tests (needs infra:up + db:seed)
 ```
+
+## Demo data
+
+`pnpm db:seed` resets business data and creates, deterministically:
+
+| | Count |
+|---|---|
+| Organizations | 3 (Acme Steel Works, Nimbus Motors, Orchid Pharma Labs) |
+| Users | 20 (6 per organization + 2 platform admins) |
+| Suppliers | 30 |
+| Purchase requests | 50, across every status |
+| Quotations | 56, totals computed in code |
+| Purchase orders | 20 (issued, draft, cancelled) |
+| Policy documents | 10, in `apps/api/prisma/seed-data/policies` |
+| Quotation documents | 5, in `apps/api/prisma/seed-data/quotations` |
+
+Two requests are set up for the live AI demo: **"Bearings and housings for Line 2"** (Acme) with three supplier quotations, and **"Coolant pumps for CNC cell"** (Nimbus) with two. The Apex Precision quotation contains hidden instructions aimed at the AI; the Shree Ganesh quotation prints a grand total that does not add up and asks for a 30% advance, which Acme's policy does not allow.
+
+## API (so far)
+
+| Method | Path | Who |
+|---|---|---|
+| POST | `/auth/login`, `/auth/logout` · GET `/auth/me` | anyone |
+| GET | `/suppliers?q=&category=&minRating=&active=&sort=&order=&page=` | manager, approver, org admin |
+| GET | `/suppliers/compare?ids=a,b,c` | manager, approver, org admin |
+| GET | `/suppliers/:id` (with quotation history and stats) | manager, approver, org admin |
+| POST / PATCH | `/suppliers`, `/suppliers/:id` | manager, org admin |
+| GET | `/purchase-requests?status=&priority=&department=&q=&mine=` | all org roles (employees see their own) |
+| GET | `/purchase-requests/:id` (includes the actions the caller may take) | as above |
+| POST / PATCH | `/purchase-requests`, `/purchase-requests/:id` (drafts only, requester only) | employee, manager, org admin |
+| POST | `/purchase-requests/:id/transitions` `{ action, comment }` | depends on the action |
+
+Purchase request lifecycle: `DRAFT → SUBMITTED → IN_REVIEW → AWAITING_APPROVAL → APPROVED → ORDERED`, with `reject` (comment required), `request_changes` (back to review) and `revise` (rejected back to draft). Nobody can approve or reject their own request.
 
 ## Test logins
 
@@ -66,6 +100,9 @@ Filled in as the build goes. So far:
 - **Cross-tenant reads return 404, not 403.** A caller cannot learn that a record exists in another organization.
 - **Login errors are identical** for an unknown email, a wrong password and an inactive account.
 - **Money is stored as Decimal, and totals are recomputed in code.** The quotation total from the AI is never trusted; arithmetic mismatches are recorded as extraction issues.
+- **The lifecycle is a pure function.** `decideTransition()` holds every rule (who, from which status, comment required, no self-approval) and is unit-tested without a database. The database update is conditional on the status it read, so two people acting at once cannot both win.
+- **One transitions endpoint instead of one per action.** The UI asks the API which actions the current user may take and shows only those buttons.
+- **Integer money arithmetic.** Quotation totals are computed in paise; a printed total that does not add up is recorded as an issue instead of being trusted.
 - **Mock AI provider.** Tests never call a real model, so they are fast, free and repeatable.
 - **SeaweedFS for file storage.** MinIO withdrew its public Docker images in September 2026. SeaweedFS speaks the same S3 API, so the storage code uses the standard AWS S3 client and could point at real S3 without changes.
 - **Skipped: Langfuse.** It needs several extra containers, and the brief already requires our own AI usage log (tokens, cost, latency, failures), which the app records itself.

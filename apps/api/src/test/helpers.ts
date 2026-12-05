@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import type { Role } from "@procureai/shared";
 import type { StoredUser, UserRepository } from "../auth/types";
-import { createApp } from "../app";
+import { createApp, type AppOptions } from "../app";
 
 export const TEST_SECRET = "test-secret-at-least-16-chars";
 export const TEST_PASSWORD = "Password@123";
@@ -29,12 +29,25 @@ export function memoryUsers(users: StoredUser[]): UserRepository {
   };
 }
 
-export function testApp(users: StoredUser[]) {
+/** A service whose every method fails loudly unless a test overrides it. */
+function unused<T extends object>(name: string): T {
+  return new Proxy({} as T, {
+    get: (_t, prop) => () => {
+      throw new Error(`${name}.${String(prop)} was not expected to be called`);
+    },
+  });
+}
+
+export function testApp(users: StoredUser[], services: Partial<AppOptions["services"]> = {}) {
   return createApp({
     webOrigin: "http://localhost:3000",
     jwtSecret: TEST_SECRET,
     jwtExpiresIn: "1h",
     secureCookies: false,
     users: memoryUsers(users),
+    services: {
+      suppliers: services.suppliers ?? unused("suppliers"),
+      purchaseRequests: services.purchaseRequests ?? unused("purchaseRequests"),
+    },
   });
 }
