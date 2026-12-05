@@ -15,6 +15,9 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "infra:up": "docker compose up -d",
-    "infra:down": "docker compose down"
+    "infra:down": "docker compose down",
+    "db:migrate": "pnpm --filter @procureai/api db:migrate",
+    "db:seed": "pnpm --filter @procureai/api db:seed",
+    "db:reset": "pnpm --filter @procureai/api db:reset"
   }
 }

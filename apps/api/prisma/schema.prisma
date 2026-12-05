@@ -1,0 +1,389 @@
+// ProcureAI data model.
+//
+// Tenant rule: every business table carries organizationId, and every
+// query from the API filters by the caller's organization. Only
+// SUPER_ADMIN users have no organization.
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector, pg_trgm]
+}
+
+enum Role {
+  SUPER_ADMIN
+  ORG_ADMIN
+  PROCUREMENT_MANAGER
+  EMPLOYEE
+  APPROVER
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum PurchaseRequestStatus {
+  DRAFT
+  SUBMITTED
+  IN_REVIEW
+  AWAITING_APPROVAL
+  APPROVED
+  REJECTED
+  ORDERED
+}
+
+enum DocumentKind {
+  QUOTATION
+  CONTRACT
+  POLICY
+  SUPPORTING
+}
+
+enum DocumentStatus {
+  UPLOADED
+  PROCESSING
+  EXTRACTED
+  NEEDS_REVIEW
+  FAILED
+}
+
+enum WorkflowStatus {
+  QUEUED
+  RUNNING
+  AWAITING_APPROVAL
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum StageStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  SKIPPED
+}
+
+enum ApprovalDecision {
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  ISSUED
+  CANCELLED
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  currency  String   @default("INR")
+  createdAt DateTime @default(now())
+
+  // Configurable weights for supplier comparison (must sum to 1).
+  weightCost        Float @default(0.4)
+  weightDelivery    Float @default(0.25)
+  weightPaymentTerm Float @default(0.15)
+  weightPerformance Float @default(0.2)
+
+  users            User[]
+  suppliers        Supplier[]
+  purchaseRequests PurchaseRequest[]
+  documents        Document[]
+  chunks           DocumentChunk[]
+  quotations       Quotation[]
+  workflowRuns     WorkflowRun[]
+  purchaseOrders   PurchaseOrder[]
+  aiUsage          AiUsageLog[]
+  auditLogs        AuditLog[]
+}
+
+model User {
+  id             String        @id @default(cuid())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  email          String        @unique
+  name           String
+  passwordHash   String
+  role           Role
+  department     String?
+  isActive       Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+
+  purchaseRequests PurchaseRequest[] @relation("Requester")
+  approvals        Approval[]
+
+  @@index([organizationId, role])
+}
+
+model Supplier {
+  id                 String       @id @default(cuid())
+  organizationId     String
+  organization       Organization @relation(fields: [organizationId], references: [id])
+  name               String
+  contactName        String?
+  email              String?
+  phone              String?
+  address            String?
+  categories         String[]
+  products           String[]
+  defaultPaymentTerm String?      // e.g. "Net 30"
+  rating             Float        @default(3)   // 1-5
+  onTimeDeliveryRate Float        @default(0.9) // 0-1
+  avgDeliveryDays    Int?
+  isActive           Boolean      @default(true)
+  createdAt          DateTime     @default(now())
+
+  quotations     Quotation[]
+  purchaseOrders PurchaseOrder[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model PurchaseRequest {
+  id                    String                @id @default(cuid())
+  organizationId        String
+  organization          Organization          @relation(fields: [organizationId], references: [id])
+  number                String                // human-readable, e.g. PR-2026-0001
+  title                 String
+  department            String
+  priority              Priority              @default(MEDIUM)
+  status                PurchaseRequestStatus @default(DRAFT)
+  estimatedBudget       Decimal               @db.Decimal(14, 2)
+  expectedDeliveryDate  DateTime?
+  justification         String?
+  requesterId           String
+  requester             User                  @relation("Requester", fields: [requesterId], references: [id])
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+  submittedAt           DateTime?
+
+  items          PurchaseRequestItem[]
+  documents      Document[]
+  quotations     Quotation[]
+  workflowRuns   WorkflowRun[]
+  approvals      Approval[]
+  purchaseOrders PurchaseOrder[]
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status])
+}
+
+model PurchaseRequestItem {
+  id                String          @id @default(cuid())
+  purchaseRequestId String
+  purchaseRequest   PurchaseRequest @relation(fields: [purchaseRequestId], references: [id], onDelete: Cascade)
+  name              String
+  quantity          Decimal         @db.Decimal(12, 2)
+  unit              String          @default("pcs")
+  estimatedUnitPrice Decimal?       @db.Decimal(14, 2)
+  specification     String?
+}
+
+model Document {
+  id                String           @id @default(cuid())
+  organizationId    String
+  organization      Organization     @relation(fields: [organizationId], references: [id])
+  purchaseRequestId String?
+  purchaseRequest   PurchaseRequest? @relation(fields: [purchaseRequestId], references: [id])
+  kind              DocumentKind
+  status            DocumentStatus   @default(UPLOADED)
+  title             String
+  fileName          String
+  mimeType          String
+  sizeBytes         Int
+  storageKey        String           // object key in MinIO
+  textContent       String?          // extracted plain text (never logged)
+  uploadedById      String
+  createdAt         DateTime         @default(now())
+
+  chunks     DocumentChunk[]
+  quotations Quotation[]
+
+  @@index([organizationId, kind])
+}
+
+// RAG chunks. organizationId is duplicated here on purpose so every
+// vector search filters by tenant in the same SQL statement.
+model DocumentChunk {
+  id             String                      @id @default(cuid())
+  organizationId String
+  organization   Organization                @relation(fields: [organizationId], references: [id])
+  documentId     String
+  document       Document                    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  chunkIndex     Int
+  content        String
+  heading        String?
+  pageNumber     Int?
+  embedding      Unsupported("vector(768)")?
+  createdAt      DateTime                    @default(now())
+
+  @@index([organizationId, documentId])
+}
+
+model Quotation {
+  id                String          @id @default(cuid())
+  organizationId    String
+  organization      Organization    @relation(fields: [organizationId], references: [id])
+  purchaseRequestId String
+  purchaseRequest   PurchaseRequest @relation(fields: [purchaseRequestId], references: [id])
+  supplierId        String
+  supplier          Supplier        @relation(fields: [supplierId], references: [id])
+  documentId        String?
+  document          Document?       @relation(fields: [documentId], references: [id])
+  reference         String?
+  currency          String          @default("INR")
+  subtotal          Decimal?        @db.Decimal(14, 2)
+  taxAmount         Decimal?        @db.Decimal(14, 2)
+  total             Decimal?        @db.Decimal(14, 2)  // recomputed in code, not trusted from the LLM
+  deliveryDays      Int?
+  paymentTerms      String?
+  validUntil        DateTime?
+  conditions        String[]
+  extractionJson    Json?           // raw validated extraction output
+  extractionIssues  String[]        // schema / arithmetic mismatches found
+  suspiciousContent Boolean         @default(false) // embedded instructions detected
+  isVerified        Boolean         @default(false) // a human reviewed / corrected it
+  createdAt         DateTime        @default(now())
+
+  items          QuotationItem[]
+  purchaseOrders PurchaseOrder[]
+
+  @@index([organizationId, purchaseRequestId])
+}
+
+model QuotationItem {
+  id          String    @id @default(cuid())
+  quotationId String
+  quotation   Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  name        String
+  quantity    Decimal   @db.Decimal(12, 2)
+  unit        String    @default("pcs")
+  unitPrice   Decimal   @db.Decimal(14, 2)
+  taxRate     Decimal   @default(0) @db.Decimal(5, 2) // percent
+  available   Boolean   @default(true)
+}
+
+model WorkflowRun {
+  id                String          @id @default(cuid())
+  organizationId    String
+  organization      Organization    @relation(fields: [organizationId], references: [id])
+  purchaseRequestId String
+  purchaseRequest   PurchaseRequest @relation(fields: [purchaseRequestId], references: [id])
+  status            WorkflowStatus  @default(QUEUED)
+  threadId          String          @unique // LangGraph checkpoint thread
+  startedById       String
+  recommendation    Json?
+  policyFindings    Json?
+  error             String?
+  attempts          Int             @default(0)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  completedAt       DateTime?
+
+  stages    WorkflowStage[]
+  approvals Approval[]
+
+  @@index([organizationId, status])
+}
+
+model WorkflowStage {
+  id            String      @id @default(cuid())
+  workflowRunId String
+  workflowRun   WorkflowRun @relation(fields: [workflowRunId], references: [id], onDelete: Cascade)
+  name          String      // extract | compare | policy_check | await_approval | draft_po
+  status        StageStatus @default(PENDING)
+  attempts      Int         @default(0)
+  input         Json?
+  output        Json?
+  error         String?
+  startedAt     DateTime?
+  finishedAt    DateTime?
+
+  @@unique([workflowRunId, name])
+}
+
+model Approval {
+  id                String           @id @default(cuid())
+  organizationId    String
+  purchaseRequestId String
+  purchaseRequest   PurchaseRequest  @relation(fields: [purchaseRequestId], references: [id])
+  workflowRunId     String?
+  workflowRun       WorkflowRun?     @relation(fields: [workflowRunId], references: [id])
+  approverId        String
+  approver          User             @relation(fields: [approverId], references: [id])
+  decision          ApprovalDecision
+  comment           String?
+  selectedQuotationId String?
+  overrodeAi        Boolean          @default(false)
+  createdAt         DateTime         @default(now())
+
+  @@index([organizationId, purchaseRequestId])
+}
+
+model PurchaseOrder {
+  id                String              @id @default(cuid())
+  organizationId    String
+  organization      Organization        @relation(fields: [organizationId], references: [id])
+  number            String              // PO-2026-0001
+  purchaseRequestId String
+  purchaseRequest   PurchaseRequest     @relation(fields: [purchaseRequestId], references: [id])
+  supplierId        String
+  supplier          Supplier            @relation(fields: [supplierId], references: [id])
+  quotationId       String
+  quotation         Quotation           @relation(fields: [quotationId], references: [id])
+  status            PurchaseOrderStatus @default(DRAFT)
+  total             Decimal             @db.Decimal(14, 2)
+  currency          String              @default("INR")
+  snapshot          Json                // frozen copy of approved quotation, pricing, approvals, policy refs
+  createdById       String
+  createdAt         DateTime            @default(now())
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status])
+}
+
+model AiUsageLog {
+  id               String       @id @default(cuid())
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id])
+  workflowRunId    String?
+  agent            String       // extraction | comparison | policy | embedding | chat
+  provider         String
+  model            String
+  promptTokens     Int          @default(0)
+  completionTokens Int          @default(0)
+  estimatedCostUsd Decimal      @default(0) @db.Decimal(10, 6)
+  latencyMs        Int
+  success          Boolean
+  errorCode        String?      // never the prompt or document text
+  createdAt        DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+}
+
+model AuditLog {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  actorId        String?
+  action         String       // e.g. pr.submitted, quotation.corrected, tool.draft_po.confirmed
+  entityType     String
+  entityId       String
+  details        Json?
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, entityType, entityId])
+}

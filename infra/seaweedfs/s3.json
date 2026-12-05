@@ -1,0 +1,11 @@
+{
+  "identities": [
+    {
+      "name": "procureai-local-dev",
+      "credentials": [
+        { "accessKey": "procureai", "secretKey": "procureai-secret" }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

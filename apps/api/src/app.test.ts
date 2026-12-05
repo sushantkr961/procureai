@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import request from "supertest";
-import { createApp } from "./app";
 import { loadEnv } from "./config/env";
+import { testApp } from "./test/helpers";
 
-const app = createApp({ webOrigin: "http://localhost:3000" });
+const app = testApp([]);
 
 describe("api skeleton", () => {
   it("GET /health returns ok", async () => {
@@ -16,6 +16,11 @@ describe("api skeleton", () => {
     const res = await request(app).get("/nope");
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe("NOT_FOUND");
+  });
+
+  it("malformed JSON returns 400, not 500", async () => {
+    const res = await request(app).post("/auth/login").set("Content-Type", "application/json").send("{bad");
+    expect(res.status).toBe(400);
   });
 });
 
