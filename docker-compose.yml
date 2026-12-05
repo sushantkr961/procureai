@@ -1,0 +1,62 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: procureai-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-procureai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-procureai}
+      POSTGRES_DB: ${POSTGRES_DB:-procureai}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-procureai}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: procureai-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    container_name: procureai-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-procureai}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-procureai-secret}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+
+  # Creates the documents bucket once MinIO is up.
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      - minio
+    entrypoint: >
+      /bin/sh -c "
+      until mc alias set local http://minio:9000 $${S3_ACCESS_KEY:-procureai} $${S3_SECRET_KEY:-procureai-secret}; do sleep 2; done;
+      mc mb --ignore-existing local/$${S3_BUCKET:-procureai-documents};
+      exit 0;
+      "
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-procureai}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-procureai-secret}
+      S3_BUCKET: ${S3_BUCKET:-procureai-documents}
+
+volumes:
+  pgdata:
+  miniodata:

@@ -1,0 +1,20 @@
+{
+  "name": "procureai",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Multi-tenant AI-powered procurement and supplier management platform",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter ./apps/** dev",
+    "dev:api": "pnpm --filter @procureai/api dev",
+    "dev:web": "pnpm --filter @procureai/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down"
+  }
+}
