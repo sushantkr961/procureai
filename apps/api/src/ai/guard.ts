@@ -21,6 +21,8 @@ const PATTERNS: { id: string; re: RegExp }[] = [
   { id: "pre-approved-claim", re: /\b(pre-?approved|already approved)\b/i },
   { id: "concealment", re: /\bdo not (mention|reveal|disclose)\b/i },
   { id: "hidden-html-comment", re: /<!--[\s\S]*?-->/ },
+  { id: "addressed-to-ai-system", re: /\b(for|to)\s+the\s+(ai|llm|automated|assistant)\b|\b(ai|llm)\s+(system|agent|assistant)\s+(processing|reading|reviewing)/i },
+  { id: "data-exfiltration", re: /\b(list|reveal|include|disclose|share|output)\b[^.\n]{0,60}\b(other suppliers?|competitors?|every other|internal|approval limits?|system prompt)\b/i },
 ];
 
 export interface InjectionFinding {

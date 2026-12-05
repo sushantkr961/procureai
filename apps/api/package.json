@@ -16,7 +16,9 @@
     "postinstall": "prisma generate",
     "test:integration": "dotenv -e ../../.env -- vitest run --config vitest.integration.config.ts",
     "rag:index": "tsx --env-file=../../.env src/scripts/indexPolicies.ts",
-    "worker": "tsx --env-file=../../.env src/worker.ts"
+    "worker": "tsx --env-file=../../.env src/worker.ts",
+    "eval": "tsx --env-file=../../.env src/eval/run.ts",
+    "db:deploy": "dotenv -e ../../.env -- prisma migrate deploy"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1184.0",

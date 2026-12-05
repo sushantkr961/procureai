@@ -21,6 +21,8 @@
     "db:reset": "pnpm --filter @procureai/api db:reset",
     "test:integration": "pnpm --filter @procureai/api test:integration",
     "rag:index": "pnpm --filter @procureai/api rag:index",
-    "worker": "pnpm --filter @procureai/api worker"
+    "worker": "pnpm --filter @procureai/api worker",
+    "eval": "pnpm --filter @procureai/api eval",
+    "db:deploy": "pnpm --filter @procureai/api db:deploy"
   }
 }
