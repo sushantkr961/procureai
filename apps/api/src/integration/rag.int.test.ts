@@ -16,7 +16,9 @@ beforeAll(async () => {
   acme = (await prisma.organization.findUniqueOrThrow({ where: { slug: "acme-steel" } })).id;
   nimbus = (await prisma.organization.findUniqueOrThrow({ where: { slug: "nimbus-motors" } })).id;
   for (const orgId of [acme, nimbus]) {
-    const docs = await prisma.document.findMany({ where: { organizationId: orgId, kind: "POLICY" } });
+    const docs = await prisma.document.findMany({
+      where: { organizationId: orgId, OR: [{ kind: "POLICY" }, { kind: "CONTRACT", purchaseRequestId: null }] },
+    });
     for (const d of docs) await indexDocument(prisma, ai, orgId, d.id);
   }
 });
@@ -53,5 +55,19 @@ describe("pgvector retrieval", () => {
     // "ACME-QA-007" only exists in Acme's quality policy.
     const hits = await retriever.search(nimbus, "ACME-QA-007 mill test certificate ISO 9001 bearings", 10);
     expect(hits.every((h) => !h.content.includes("ISO 9001"))).toBe(true);
+  });
+
+  it("searches historical contracts only when asked, and never another organization's", async () => {
+    const retriever = pgRetriever(prisma, ai);
+    const query = "agreed contract rate deep groove ball bearing 6205";
+    // Default search covers policies and guidelines only.
+    const policiesOnly = await retriever.search(acme, query, 6);
+    expect(policiesOnly.some((h) => h.content.includes("905"))).toBe(false);
+    // Procurement roles also search contracts (the tool decides by role).
+    const withContracts = await retriever.search(acme, query, 6, { kinds: ["POLICY", "CONTRACT"] });
+    expect(withContracts.some((h) => h.content.includes("INR 905"))).toBe(true);
+    // Nimbus never sees Acme's contract.
+    const nimbusHits = await retriever.search(nimbus, query, 10, { kinds: ["POLICY", "CONTRACT"] });
+    expect(nimbusHits.every((h) => !h.content.includes("INR 905"))).toBe(true);
   });
 });

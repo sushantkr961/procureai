@@ -4,6 +4,7 @@ import { makeUser, testApp, TEST_SECRET } from "../test/helpers";
 import { AUTH_COOKIE, signSession } from "../auth/tokens";
 import type { SupplierService } from "./suppliers/service";
 import type { PurchaseRequestService } from "./purchase-requests/service";
+import type { PlatformService } from "./platform/routes";
 
 const users = [
   makeUser("employee-a", "EMPLOYEE", "org-a"),
@@ -160,5 +161,30 @@ describe("/purchase-requests", () => {
       action: "approve",
       comment: "Within budget",
     });
+  });
+});
+
+describe("/platform (Super Admin)", () => {
+  const platform = () => ({ organizations: vi.fn().mockResolvedValue([{ id: "org-a", name: "Org A", users: 3 }]) });
+
+  it("the Super Admin sees organizations with counts", async () => {
+    const svc = platform();
+    const app = testApp(users, { platform: svc as unknown as PlatformService });
+    const res = await request(app).get("/platform/organizations").set("Cookie", as("root")).expect(200);
+    expect(res.body.organizations).toHaveLength(1);
+    expect(svc.organizations).toHaveBeenCalledOnce();
+  });
+
+  it("no organization role can list organizations", async () => {
+    const app = testApp(users, { platform: platform() as unknown as PlatformService });
+    for (const id of ["employee-a", "manager-a", "approver-a"]) {
+      expect((await request(app).get("/platform/organizations").set("Cookie", as(id))).status).toBe(403);
+    }
+  });
+
+  it("the Super Admin cannot read an organization's business data", async () => {
+    const app = testApp(users, { suppliers: supplierSpy() as unknown as SupplierService, purchaseRequests: prSpy() as unknown as PurchaseRequestService });
+    expect((await request(app).get("/suppliers").set("Cookie", as("root"))).status).toBe(403);
+    expect((await request(app).get("/purchase-requests").set("Cookie", as("root"))).status).toBe(403);
   });
 });

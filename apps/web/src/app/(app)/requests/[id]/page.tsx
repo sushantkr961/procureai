@@ -77,7 +77,7 @@ function Documents({ pr }: { pr: PurchaseRequestDetail }) {
   const input = useRef<HTMLInputElement>(null);
   const docs = useQuery({
     queryKey: ["documents", pr.id],
-    queryFn: () => api.get<{ documents: DocumentInfo[] }>(`/documents${qs({ purchaseRequestId: pr.id })}`),
+    queryFn: () => api.get<{ documents: DocumentInfo[] }>(`/documents${qs({ purchaseRequestId: pr.id, kind: "QUOTATION" })}`),
   });
   const upload = useMutation({
     mutationFn: async (files: FileList) => {
@@ -123,6 +123,61 @@ function Documents({ pr }: { pr: PurchaseRequestDetail }) {
               <a href={`/api/documents/${d.id}/file`} className="min-w-0 flex-1 truncate font-medium hover:text-carbon hover:underline">{d.title}</a>
               <span className="text-muted">{Math.max(1, Math.round(d.sizeBytes / 1024))} KB</span>
               {d.status === "EXTRACTED" ? <Badge tone="pass">Read</Badge> : d.status === "NEEDS_REVIEW" ? <Badge tone="warn">Needs review</Badge> : d.status === "FAILED" ? <Badge tone="fail">Could not read</Badge> : <Badge>Not read yet</Badge>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+/** Specifications, drawings or old invoices the requester attached. */
+function SupportingDocuments({ pr }: { pr: PurchaseRequestDetail }) {
+  const qc = useQueryClient();
+  const canUpload = useCan("document:upload") && ["DRAFT", "SUBMITTED", "IN_REVIEW"].includes(pr.status);
+  const input = useRef<HTMLInputElement>(null);
+  const docs = useQuery({
+    queryKey: ["supporting", pr.id],
+    queryFn: () => api.get<{ documents: DocumentInfo[] }>(`/documents${qs({ purchaseRequestId: pr.id, kind: "SUPPORTING" })}`),
+  });
+  const upload = useMutation({
+    mutationFn: async (files: FileList) => {
+      for (const file of Array.from(files)) {
+        const form = new FormData();
+        form.set("kind", "SUPPORTING");
+        form.set("purchaseRequestId", pr.id);
+        form.set("file", file);
+        await api.post("/documents", form);
+      }
+    },
+    onSettled: () => {
+      if (input.current) input.current.value = "";
+      qc.invalidateQueries({ queryKey: ["supporting", pr.id] });
+    },
+  });
+
+  if (!canUpload && !docs.isLoading && !docs.data?.documents.length) return null;
+  return (
+    <Section
+      title="Supporting documents"
+      description="Specifications, drawings or old invoices attached by the requester."
+      actions={canUpload && (
+        <>
+          <input ref={input} type="file" multiple accept=".pdf,.txt,.md" className="sr-only" aria-label="Add supporting documents" onChange={(e) => e.target.files?.length && upload.mutate(e.target.files)} />
+          <Button variant="secondary" busy={upload.isPending} onClick={() => input.current?.click()}><Upload className="h-4 w-4" aria-hidden /> Add files</Button>
+        </>
+      )}
+    >
+      <ErrorNote error={upload.error} />
+      {docs.isLoading ? <Loading /> : !docs.data?.documents.length ? (
+        <p className="text-sm text-muted">No supporting documents yet.</p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {docs.data.documents.map((d) => (
+            <li key={d.id} className="flex items-center gap-3 py-2 text-sm">
+              <FileText className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+              <a href={`/api/documents/${d.id}/file`} className="min-w-0 flex-1 truncate font-medium hover:text-carbon hover:underline">{d.title}</a>
+              <span className="text-muted">{Math.max(1, Math.round(d.sizeBytes / 1024))} KB</span>
             </li>
           ))}
         </ul>
@@ -332,6 +387,8 @@ export default function RequestDetailPage() {
             )}
           </dl>
         </div>
+
+        <SupportingDocuments pr={p} />
 
         {canSeeQuotes && (
           <>

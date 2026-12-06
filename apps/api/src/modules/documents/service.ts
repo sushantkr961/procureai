@@ -3,6 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 import { can, type Role } from "@procureai/shared";
 import { forbidden, HttpError, notFound } from "../../lib/errors";
 import type { ObjectStorage } from "../../lib/storage";
+import { isKnowledgeDocument } from "../../rag/store";
 import type { JobQueue } from "../../workflow/queue";
 import { detectType, extractDocumentText, MAX_UPLOAD_BYTES } from "./text";
 
@@ -33,9 +34,12 @@ export interface DocumentService {
   download(orgId: string, actor: { id: string; role: Role }, id: string): Promise<{ fileName: string; mimeType: string; body: Buffer }>;
 }
 
-/** Who may upload which kind of document. */
-function uploadPermission(kind: DocumentKind) {
-  if (kind === "POLICY") return "policy:manage" as const;
+/**
+ * Who may upload which kind of document. Policies, guidelines and historical
+ * contracts (a contract with no purchase request) form the knowledge base.
+ */
+function uploadPermission(kind: DocumentKind, forRequest: boolean) {
+  if (kind === "POLICY" || (kind === "CONTRACT" && !forRequest)) return "policy:manage" as const;
   if (kind === "QUOTATION" || kind === "CONTRACT") return "supplier:manage" as const;
   return "document:upload" as const;
 }
@@ -67,15 +71,18 @@ export function prismaDocumentService(prisma: PrismaClient, storage: ObjectStora
 
   return {
     async upload(orgId, actor, file, input) {
-      if (!can(actor.role, uploadPermission(input.kind))) throw forbidden(`Your role cannot upload ${input.kind.toLowerCase()} documents`);
+      if (!can(actor.role, uploadPermission(input.kind, !!input.purchaseRequestId))) throw forbidden(`Your role cannot upload ${input.kind.toLowerCase()} documents`);
       if (file.buffer.length > MAX_UPLOAD_BYTES) throw new HttpError(413, "TOO_LARGE", "Files must be 10 MB or smaller");
       if (input.kind === "POLICY" && input.purchaseRequestId) throw new HttpError(400, "BAD_REQUEST", "Policies are not attached to a request");
-      if (input.kind !== "POLICY" && !input.purchaseRequestId) throw new HttpError(400, "BAD_REQUEST", "Attach this document to a purchase request");
+      if (input.kind !== "POLICY" && input.kind !== "CONTRACT" && !input.purchaseRequestId) throw new HttpError(400, "BAD_REQUEST", "Attach this document to a purchase request");
 
       if (input.purchaseRequestId) {
         const pr = await visibleRequest(orgId, actor, input.purchaseRequestId);
         if (input.kind === "QUOTATION" && !["SUBMITTED", "IN_REVIEW"].includes(pr.status)) {
           throw new HttpError(409, "INVALID_STATE", "Quotations can only be added while the request is submitted or in review");
+        }
+        if (input.kind === "SUPPORTING" && !["DRAFT", "SUBMITTED", "IN_REVIEW"].includes(pr.status)) {
+          throw new HttpError(409, "INVALID_STATE", "Supporting documents can only be added before the request goes for approval");
         }
       }
 
@@ -103,17 +110,23 @@ export function prismaDocumentService(prisma: PrismaClient, storage: ObjectStora
       await prisma.auditLog.create({
         data: { organizationId: orgId, actorId: actor.id, action: "document.uploaded", entityType: "Document", entityId: doc.id, details: { kind: doc.kind, sizeBytes: doc.sizeBytes } },
       });
-      if (doc.kind === "POLICY") await queue.enqueue({ kind: "index_document", organizationId: orgId, documentId: doc.id });
+      if (isKnowledgeDocument(doc)) await queue.enqueue({ kind: "index_document", organizationId: orgId, documentId: doc.id });
       return toView(doc);
     },
 
     async list(orgId, actor, filter) {
+      // A requester who cannot see every request sees only the supporting
+      // documents of their own requests, never the suppliers' quotations.
+      if (filter.purchaseRequestId && !can(actor.role, "pr:view_all") && filter.kind !== "SUPPORTING") throw forbidden();
       if (filter.purchaseRequestId) await visibleRequest(orgId, actor, filter.purchaseRequestId);
       else if (!can(actor.role, "pr:view_all") && filter.kind !== "POLICY") throw forbidden();
+      // Without a request, contracts means the knowledge base's historical contracts.
+      const knowledgeContracts = filter.kind === "CONTRACT" && !filter.purchaseRequestId;
       const docs = await prisma.document.findMany({
         where: {
           organizationId: orgId,
           ...(filter.purchaseRequestId && { purchaseRequestId: filter.purchaseRequestId }),
+          ...(knowledgeContracts && { purchaseRequestId: null }),
           ...(filter.kind && { kind: filter.kind }),
         },
         include: { _count: { select: { chunks: true } } },
@@ -126,6 +139,7 @@ export function prismaDocumentService(prisma: PrismaClient, storage: ObjectStora
     async download(orgId, actor, id) {
       const doc = await prisma.document.findFirst({ where: { id, organizationId: orgId } });
       if (!doc) throw notFound("Document not found");
+      if (!can(actor.role, "pr:view_all") && doc.kind !== "SUPPORTING" && doc.kind !== "POLICY") throw notFound("Document not found");
       if (doc.purchaseRequestId) await visibleRequest(orgId, actor, doc.purchaseRequestId);
       // Seed documents have no stored file; serve their text instead.
       const body = doc.storageKey.startsWith("seed/") ? Buffer.from(doc.textContent ?? "", "utf8") : await storage.get(doc.storageKey);

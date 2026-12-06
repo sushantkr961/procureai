@@ -89,6 +89,14 @@ function LoginForm() {
                 </li>
               ))}
             </ul>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => submit(undefined, { email: "superadmin@procureai.test", password: "Demo@1234" })}
+              className="mt-3 text-sm text-muted underline hover:text-ink disabled:opacity-50"
+            >
+              Sign in as the platform Super Admin
+            </button>
           </div>
         </div>
       </div>

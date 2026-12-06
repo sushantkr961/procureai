@@ -11,7 +11,7 @@
  *
  * Policy chunks and embeddings are created by the RAG indexer, not here.
  */
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Prisma, PrismaClient, type PurchaseRequestStatus, type Role } from "@prisma/client";
@@ -180,12 +180,38 @@ async function seedPolicies(orgId: string, slug: string, uploadedById: string) {
   return files.length;
 }
 
+/** Historical contracts for the knowledge base (not attached to a request). */
+async function seedContracts(orgId: string, slug: string, uploadedById: string) {
+  const dir = join(here, "seed-data", "contracts", slug);
+  if (!existsSync(dir)) return 0;
+  const files = readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
+  for (const file of files) {
+    const text = readFileSync(join(dir, file), "utf8");
+    const title = text.split("\n")[0]!.replace(/^#\s*/, "").split(" — ").pop()!;
+    await prisma.document.create({
+      data: {
+        organizationId: orgId,
+        kind: "CONTRACT",
+        status: "EXTRACTED",
+        title,
+        fileName: file,
+        mimeType: "text/markdown",
+        sizeBytes: Buffer.byteLength(text),
+        storageKey: `seed/contracts/${slug}/${file}`,
+        textContent: text,
+        uploadedById,
+      },
+    });
+  }
+  return files.length;
+}
+
 async function main() {
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
   await resetBusinessData();
   const people = await seedPeople(passwordHash);
 
-  const counts = { suppliers: 0, requests: 0, quotations: 0, orders: 0, policies: 0, documents: 0 };
+  const counts = { suppliers: 0, requests: 0, quotations: 0, orders: 0, policies: 0, contracts: 0, documents: 0 };
 
   for (const org of ORGS) {
     const { orgId, users } = people[org.slug]!;
@@ -193,6 +219,7 @@ async function main() {
     const suppliers = await seedSuppliers(orgId, catalog.suppliers);
     counts.suppliers += suppliers.size;
     counts.policies += await seedPolicies(orgId, org.slug, users.admin!.id);
+    counts.contracts += await seedContracts(orgId, org.slug, users.admin!.id);
 
     // Build the list of requests to create, oldest first, so numbers follow dates.
     const plan: { status: PurchaseRequestStatus; demo?: (typeof DEMO_REQUESTS)[number] }[] = [];
@@ -413,7 +440,7 @@ async function main() {
     [
       `Seeded ${ORGS.length} organizations, ${users} users, ${counts.suppliers} suppliers,`,
       `${counts.requests} purchase requests, ${counts.quotations} quotations, ${counts.orders} purchase orders,`,
-      `${counts.policies} policy documents and ${counts.documents} quotation documents.`,
+      `${counts.policies} policy and guideline documents, ${counts.contracts} historical contracts and ${counts.documents} quotation documents.`,
       `Demo password: ${DEMO_PASSWORD}`,
     ].join("\n"),
   );

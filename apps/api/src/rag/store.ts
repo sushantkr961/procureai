@@ -13,9 +13,24 @@ export interface RetrievedChunk {
   score: number;
 }
 
-export interface PolicyRetriever {
-  search(organizationId: string, query: string, k?: number): Promise<RetrievedChunk[]>;
+/**
+ * The knowledge base: policies and internal guidelines (kind POLICY) and
+ * historical contracts (kind CONTRACT, not attached to a purchase request).
+ */
+export type KnowledgeKind = "POLICY" | "CONTRACT";
+
+export interface SearchOptions {
+  /** Which knowledge-base documents to search. Default: policies only. */
+  kinds?: KnowledgeKind[];
 }
+
+export interface PolicyRetriever {
+  search(organizationId: string, query: string, k?: number, opts?: SearchOptions): Promise<RetrievedChunk[]>;
+}
+
+/** Documents that belong in the knowledge base and are chunked for retrieval. */
+export const isKnowledgeDocument = (d: { kind: string; purchaseRequestId: string | null }) =>
+  d.kind === "POLICY" || (d.kind === "CONTRACT" && d.purchaseRequestId === null);
 
 export const toVectorLiteral = (v: number[]) => {
   if (v.length !== EMBEDDING_DIMENSIONS || v.some((x) => !Number.isFinite(x))) throw new Error("Invalid embedding");
@@ -61,11 +76,13 @@ export async function indexDocument(prisma: PrismaClient, ai: AiClient, organiza
 /**
  * Hybrid retrieval: pgvector cosine similarity + Postgres full-text search,
  * fused with RRF. organizationId is in both WHERE clauses, so one tenant's
- * policies can never be retrieved for another tenant.
+ * documents can never be retrieved for another tenant. Contracts attached to a
+ * purchase request are never part of the knowledge base.
  */
 export function pgRetriever(prisma: PrismaClient, ai: AiClient): PolicyRetriever {
   return {
-    async search(organizationId, query, k = 5) {
+    async search(organizationId, query, k = 5, opts = {}) {
+      const kinds: string[] = opts.kinds?.length ? opts.kinds : ["POLICY"];
       const [qv] = await ai.embed({ organizationId }, [query]);
       const vec = toVectorLiteral(qv!);
       const pool = Math.max(k * 3, 10);
@@ -74,7 +91,8 @@ export function pgRetriever(prisma: PrismaClient, ai: AiClient): PolicyRetriever
         SELECT c."id"
         FROM "DocumentChunk" c
         JOIN "Document" d ON d."id" = c."documentId"
-        WHERE c."organizationId" = ${organizationId} AND d."kind" = 'POLICY' AND c."embedding" IS NOT NULL
+        WHERE c."organizationId" = ${organizationId} AND d."kind"::text = ANY(${kinds}::text[]) AND d."purchaseRequestId" IS NULL
+          AND c."embedding" IS NOT NULL
         ORDER BY c."embedding" <=> ${vec}::vector
         LIMIT ${pool}`;
 
@@ -82,7 +100,7 @@ export function pgRetriever(prisma: PrismaClient, ai: AiClient): PolicyRetriever
         SELECT c."id"
         FROM "DocumentChunk" c
         JOIN "Document" d ON d."id" = c."documentId"
-        WHERE c."organizationId" = ${organizationId} AND d."kind" = 'POLICY'
+        WHERE c."organizationId" = ${organizationId} AND d."kind"::text = ANY(${kinds}::text[]) AND d."purchaseRequestId" IS NULL
           AND to_tsvector('english', coalesce(c."heading", '') || ' ' || c."content") @@ websearch_to_tsquery('english', ${query})
         ORDER BY ts_rank(to_tsvector('english', coalesce(c."heading", '') || ' ' || c."content"), websearch_to_tsquery('english', ${query})) DESC
         LIMIT ${pool}`;

@@ -18,6 +18,7 @@ import { workflowService } from "./workflow/service";
 import { askAssistant } from "./workflow/assistant";
 import { decidePendingAction } from "./workflow/tools";
 import type { AppOptions } from "./app";
+import { prismaPlatformService } from "./modules/platform/routes";
 import { prismaPurchaseOrderService } from "./modules/purchase-orders/routes";
 
 /** Builds every dependency once. Shared by the API server and the worker. */
@@ -62,6 +63,7 @@ export async function createContainer(env: Env) {
     quotations: prismaQuotationService(prisma),
     insights: prismaInsightsService(prisma),
     purchaseOrders: prismaPurchaseOrderService(prisma),
+    platform: prismaPlatformService(prisma),
     assistant: {
       async ask(orgId, actor, input) {
         let context: Record<string, unknown> = {};

@@ -1,5 +1,6 @@
 /**
- * Chunks and embeds every policy document (all organizations).
+ * Chunks and embeds every knowledge-base document (all organizations):
+ * policies and guidelines, plus historical contracts not tied to a request.
  * Run after `pnpm db:seed` and whenever policies change: pnpm rag:index
  */
 import { loadEnv } from "../config/env";
@@ -12,7 +13,7 @@ const prisma = getPrisma();
 const ai = createAiClient(env, prismaUsageRecorder(prisma));
 
 const docs = await prisma.document.findMany({
-  where: { kind: "POLICY", textContent: { not: null } },
+  where: { textContent: { not: null }, OR: [{ kind: "POLICY" }, { kind: "CONTRACT", purchaseRequestId: null }] },
   select: { id: true, organizationId: true, title: true },
   orderBy: { createdAt: "asc" },
 });
@@ -23,5 +24,5 @@ for (const doc of docs) {
   total += n;
   console.log(`  ${n.toString().padStart(3)} chunks  ${doc.title}`);
 }
-console.log(`Indexed ${docs.length} policy documents into ${total} chunks using the ${ai.providerName} provider.`);
+console.log(`Indexed ${docs.length} knowledge-base documents into ${total} chunks using the ${ai.providerName} provider.`);
 await prisma.$disconnect();

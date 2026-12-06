@@ -1,6 +1,6 @@
 import type { AiClient } from "../ai/client";
 import { chunkText } from "./chunker";
-import { fuseRankings, type PolicyRetriever, type RetrievedChunk } from "./store";
+import { fuseRankings, type KnowledgeKind, type PolicyRetriever, type RetrievedChunk } from "./store";
 
 /**
  * In-memory hybrid retriever with the same behaviour as the pgvector one
@@ -9,9 +9,9 @@ import { fuseRankings, type PolicyRetriever, type RetrievedChunk } from "./store
  */
 export async function memoryRetriever(
   ai: AiClient,
-  docs: { organizationId: string; documentId: string; title: string; text: string }[],
+  docs: { organizationId: string; documentId: string; title: string; text: string; kind?: KnowledgeKind }[],
 ): Promise<PolicyRetriever> {
-  const rows: (RetrievedChunk & { organizationId: string; vector: number[] })[] = [];
+  const rows: (RetrievedChunk & { organizationId: string; kind: KnowledgeKind; vector: number[] })[] = [];
   for (const d of docs) {
     const chunks = chunkText(d.text);
     const vectors = await ai.embed(
@@ -27,6 +27,7 @@ export async function memoryRetriever(
         content: c.content,
         score: 0,
         organizationId: d.organizationId,
+        kind: d.kind ?? "POLICY",
         vector: vectors[i]!,
       }),
     );
@@ -40,9 +41,10 @@ export async function memoryRetriever(
   const terms = (s: string) => new Set(s.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
 
   return {
-    async search(organizationId, query, k = 5) {
+    async search(organizationId, query, k = 5, opts = {}) {
+      const kinds: KnowledgeKind[] = opts.kinds?.length ? opts.kinds : ["POLICY"];
       const [qv] = await ai.embed({ organizationId }, [query]);
-      const own = rows.filter((r) => r.organizationId === organizationId);
+      const own = rows.filter((r) => r.organizationId === organizationId && kinds.includes(r.kind));
       const byVector = [...own].sort((a, b) => cosine(b.vector, qv!) - cosine(a.vector, qv!)).map((r) => r.chunkId);
       const qt = terms(query);
       const byKeyword = own
@@ -55,7 +57,7 @@ export async function memoryRetriever(
         .sort((a, b) => b[1] - a[1])
         .slice(0, k)
         .map(([id, score]) => {
-          const { vector: _v, organizationId: _o, ...chunk } = own.find((r) => r.chunkId === id)!;
+          const { vector: _v, organizationId: _o, kind: _k, ...chunk } = own.find((r) => r.chunkId === id)!;
           return { ...chunk, score };
         });
     },

@@ -1,9 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Plus, Trash2 } from "lucide-react";
+import { FileText, Plus, Trash2, Upload } from "lucide-react";
 import { PRIORITIES, PurchaseRequestInputSchema } from "@procureai/shared";
 import { api, type PurchaseRequestDetail } from "@/lib/api";
 import { humanize, money } from "@/lib/format";
@@ -19,6 +19,17 @@ export default function NewRequestPage() {
   const [form, setForm] = useState({ title: "", department: "", priority: "MEDIUM", estimatedBudget: "", expectedDeliveryDate: "", justification: "" });
   const [items, setItems] = useState<Item[]>([{ ...blank }]);
   const [problems, setProblems] = useState<string[]>([]);
+  const [files, setFiles] = useState<File[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  // Same limits as the API; checked here so the request is not created with a file that will be refused.
+  const addFiles = (list: FileList | null) => {
+    const picked = Array.from(list ?? []);
+    const bad = picked.filter((f) => !/\.(pdf|txt|md)$/i.test(f.name) || f.size > 10 * 1024 * 1024);
+    setProblems(bad.map((f) => `${f.name}: only PDF, TXT or Markdown files up to 10 MB`));
+    setFiles([...files, ...picked.filter((f) => !bad.includes(f))].slice(0, 5));
+    if (fileInput.current) fileInput.current.value = "";
+  };
 
   const estimate = items.reduce((s, i) => s + (Number(i.quantity) || 0) * (Number(i.estimatedUnitPrice) || 0), 0);
 
@@ -39,7 +50,21 @@ export default function NewRequestPage() {
       }
       setProblems([]);
       const pr = await api.post<PurchaseRequestDetail>("/purchase-requests", parsed.data);
-      if (submit) await api.post(`/purchase-requests/${pr.id}/transitions`, { action: "submit" });
+      // Attach supporting documents. If one fails, the request stays a draft and
+      // opens on its page, where the file can be added again before submitting.
+      let uploadsOk = true;
+      for (const f of files) {
+        const body = new FormData();
+        body.set("kind", "SUPPORTING");
+        body.set("purchaseRequestId", pr.id);
+        body.set("file", f);
+        try {
+          await api.post("/documents", body);
+        } catch {
+          uploadsOk = false;
+        }
+      }
+      if (submit && uploadsOk) await api.post(`/purchase-requests/${pr.id}/transitions`, { action: "submit" });
       return pr;
     },
     onSuccess: (pr) => router.push(`/requests/${pr.id}`),
@@ -86,6 +111,32 @@ export default function NewRequestPage() {
               </div>
             ))}
           </div>
+        </Section>
+
+        <Section
+          title="Supporting documents"
+          description="Optional: a specification, drawing or old invoice that helps procurement. PDF, TXT or Markdown, up to 10 MB each."
+          actions={
+            <>
+              <input ref={fileInput} type="file" multiple accept=".pdf,.txt,.md" className="sr-only" aria-label="Add supporting documents" onChange={(e) => addFiles(e.target.files)} />
+              <Button type="button" variant="ghost" onClick={() => fileInput.current?.click()}><Upload className="h-4 w-4" aria-hidden /> Add files</Button>
+            </>
+          }
+        >
+          {files.length === 0 ? (
+            <p className="text-sm text-muted">No files added.</p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {files.map((f, i) => (
+                <li key={`${f.name}-${i}`} className="flex items-center gap-3 py-2 text-sm">
+                  <FileText className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                  <span className="text-muted">{Math.max(1, Math.round(f.size / 1024))} KB</span>
+                  <Button type="button" variant="ghost" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" aria-hidden /></Button>
+                </li>
+              ))}
+            </ul>
+          )}
         </Section>
 
         {problems.length > 0 && (

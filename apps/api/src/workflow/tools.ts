@@ -1,6 +1,6 @@
 import { z, type ZodTypeAny } from "zod";
 import { can, type Permission, type Role } from "@procureai/shared";
-import type { PolicyRetriever } from "../rag/store";
+import type { KnowledgeKind, PolicyRetriever } from "../rag/store";
 import type { PendingActionRecord, ProcurementData } from "./data";
 import { HttpError } from "../lib/errors";
 
@@ -54,12 +54,16 @@ export const getSupplierInfo = defineTool({
 
 export const searchPolicies = defineTool({
   name: "search_policies",
-  description: "Searches the organization's procurement policies and returns passages with their source.",
+  description:
+    "Searches the organization's knowledge base (procurement policies, internal guidelines and, for procurement roles, historical contracts) and returns passages with their source.",
   input: z.object({ query: z.string().min(3).max(300), limit: z.number().int().min(1).max(8).default(4) }),
   permission: "pr:view_own",
   mutates: false,
   async run({ retriever }, ctx, input) {
-    const hits = await retriever.search(ctx.organizationId, input.query, input.limit);
+    // Historical contracts hold negotiated prices: only roles that see every
+    // request may search them. Employees search policies and guidelines only.
+    const kinds: KnowledgeKind[] = can(ctx.actor.role, "pr:view_all") ? ["POLICY", "CONTRACT"] : ["POLICY"];
+    const hits = await retriever.search(ctx.organizationId, input.query, input.limit, { kinds });
     return hits.map((h) => ({
       source: `${h.documentTitle}${h.heading ? ` › ${h.heading}` : ""}`,
       chunkId: h.chunkId,

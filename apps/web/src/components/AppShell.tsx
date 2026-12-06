@@ -8,6 +8,7 @@ import { BarChart3, BookText, ClipboardList, Factory, FileCheck2, Gauge, LogOut 
 import { can, type Permission } from "@procureai/shared";
 import { api } from "@/lib/api";
 import { humanize } from "@/lib/format";
+import { PlatformAdmin } from "./PlatformAdmin";
 import { SessionProvider, useMe } from "./session";
 import { cn, Loading } from "./ui";
 
@@ -37,20 +38,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (isLoading || !user) return <div className="p-10"><Loading label="Checking your session" /></div>;
 
-  if (!user.organizationId) {
-    return (
-      <div className="mx-auto max-w-lg p-10">
-        <h1 className="text-xl font-semibold">Platform admin</h1>
-        <p className="mt-2 text-muted">This account manages the platform and has no organization. Sign in with an organization account to work with purchase requests.</p>
-      </div>
-    );
-  }
-
   const logout = async () => {
     await api.post("/auth/logout");
     qc.clear();
     router.replace("/login");
   };
+
+  // The Super Admin has no organization: show the platform view instead of the tenant app.
+  if (!user.organizationId) return <PlatformAdmin name={user.name} onSignOut={logout} />;
+
 
   const items = NAV.filter((n) => can(user.role, n.permission));
   // Hiding a menu item is not enough: someone can still type the URL. The API

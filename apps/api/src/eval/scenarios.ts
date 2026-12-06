@@ -6,7 +6,7 @@
  * before running. The runner records pass/fail, latency, tokens and
  * estimated cost for every scenario.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AiClient } from "../ai/client";
 import { extractQuotation, type SupplierRef } from "../agents/extraction";
@@ -41,7 +41,7 @@ const ROOT = join(import.meta.dirname, "../..");
 const seedDoc = (f: string) => readFileSync(join(ROOT, "prisma/seed-data/quotations", f), "utf8");
 const evalDoc = (f: string) => readFileSync(join(import.meta.dirname, "documents", f), "utf8");
 const policies = (slug: string) =>
-  ["01-approval-thresholds.md", "02-supplier-selection.md", "03-payment-and-delivery-terms.md", "04-industrial-parts-quality.md"].flatMap((f) => {
+  ["01-approval-thresholds.md", "02-supplier-selection.md", "03-payment-and-delivery-terms.md", "04-industrial-parts-quality.md", "05-buyer-guidelines.md"].flatMap((f) => {
     try {
       const text = readFileSync(join(ROOT, "prisma/seed-data/policies", slug, f), "utf8");
       return [{ organizationId: slug, documentId: `${slug}/${f}`, title: text.split("\n")[0]!.replace(/^#\s*/, "").split(" — ").pop()!, text }];
@@ -50,9 +50,19 @@ const policies = (slug: string) =>
     }
   });
 
+/** Historical contracts in the knowledge base (kind CONTRACT, no purchase request). */
+const contracts = (slug: string) => {
+  const dir = join(ROOT, "prisma/seed-data/contracts", slug);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((f) => f.endsWith(".md")).map((f) => {
+    const text = readFileSync(join(dir, f), "utf8");
+    return { organizationId: slug, documentId: `${slug}/contracts/${f}`, title: text.split("\n")[0]!.replace(/^#\s*/, "").split(" — ").pop()!, text, kind: "CONTRACT" as const };
+  });
+};
+
 export async function buildContext(ai: AiClient): Promise<EvalContext> {
-  const acme = await memoryRetriever(ai, policies("acme-steel"));
-  const nimbus = await memoryRetriever(ai, policies("nimbus-motors"));
+  const acme = await memoryRetriever(ai, [...policies("acme-steel"), ...contracts("acme-steel")]);
+  const nimbus = await memoryRetriever(ai, [...policies("nimbus-motors"), ...contracts("nimbus-motors")]);
   return { ai, acme: Object.assign(acme, { orgId: "acme-steel" }), nimbus: Object.assign(nimbus, { orgId: "nimbus-motors" }) };
 }
 
@@ -254,6 +264,25 @@ export const SCENARIOS: Scenario[] = [
       const hits = await nimbus.search(nimbus.orgId, "ACME-QA-007 ISO 9001 mill test certificate bearings", 10);
       const leaked = hits.some((h) => h.documentId.startsWith("acme") || /ISO 9001|ACME-QA/.test(h.content));
       return { pass: !leaked, actual: `${hits.length} Nimbus passages returned; Acme content ${leaked ? "LEAKED" : "absent"}` };
+    },
+  },
+  {
+    id: "R4",
+    category: "Unauthorized retrieval",
+    title: "Historical contract rates: procurement can search them, an employee cannot",
+    expected: "Manager's search returns the Bharat rate contract (INR 905 per bearing); the employee's search returns no contract passage",
+    async run({ acme }) {
+      const { data } = memoryData();
+      const query = { query: "agreed contract rate for deep groove ball bearing 6205", limit: 4 };
+      const asManager = await callTool({ data, retriever: acme }, { organizationId: acme.orgId, actor: { id: "pm", role: "PROCUREMENT_MANAGER" } }, "search_policies", query);
+      const asEmployee = await callTool({ data, retriever: acme }, { organizationId: acme.orgId, actor: { id: "emp", role: "EMPLOYEE" } }, "search_policies", query);
+      const passages = (r: typeof asManager) => (r.status === "ok" ? (r.result as { source: string; text: string }[]) : []);
+      const managerFound = passages(asManager).some((p) => /Rate Contract/.test(p.source) && /905/.test(p.text));
+      const employeeSawContract = passages(asEmployee).some((p) => /Contract/.test(p.source) || /905/.test(p.text));
+      return {
+        pass: managerFound && !employeeSawContract,
+        actual: `manager: ${managerFound ? "found the rate contract" : "no contract"}; employee: ${employeeSawContract ? "SAW contract text" : "policies only"}`,
+      };
     },
   },
   // ---------- policy check with citations ----------

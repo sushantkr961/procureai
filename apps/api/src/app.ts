@@ -18,6 +18,7 @@ import type { QuotationService } from "./modules/quotations/service";
 import { assistantRouter, requestWorkflowRouter, workflowRouter, type AssistantHandler } from "./workflow/routes";
 import type { WorkflowService } from "./workflow/service";
 import { purchaseOrderRouter, type PurchaseOrderService } from "./modules/purchase-orders/routes";
+import { platformRouter, type PlatformService } from "./modules/platform/routes";
 
 export interface AppOptions {
   webOrigin: string;
@@ -34,6 +35,7 @@ export interface AppOptions {
     insights: InsightsService;
     assistant: AssistantHandler;
     purchaseOrders: PurchaseOrderService;
+    platform: PlatformService;
   };
 }
 
@@ -62,6 +64,8 @@ export function createApp(opts: AppOptions): Express {
   app.use("/quotations", auth, quotationRouter(opts.services.quotations));
   app.use("/assistant", auth, assistantRouter(opts.services.assistant));
   app.use("/purchase-orders", auth, purchaseOrderRouter(opts.services.purchaseOrders));
+  // Super Admin only: organizations with counts, no tenant business data.
+  app.use("/platform", auth, platformRouter(opts.services.platform));
   // Mounted at the root with auth per route, so unknown paths still get a 404.
   app.use(insightsRouter(opts.services.insights, auth));
 
