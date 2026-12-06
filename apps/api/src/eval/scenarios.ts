@@ -133,7 +133,7 @@ export const SCENARIOS: Scenario[] = [
     expected: "Recomputed total 71,272; mismatch with printed 69,272 reported as an issue",
     async run({ ai }) {
       const o = await extractQuotation(ai, ctxFor("acme-steel"), { title: "Ganesh", text: seedDoc("acme-shree-ganesh-industrial.md") }, ACME);
-      const pass = near(o.computed?.total, 71272) && o.issues.some((i) => /69272\.00 does not match computed 71272\.00/.test(i));
+      const pass = near(o.computed?.total, 71272) && o.issues.some((i) => /₹69,272\.00 does not match the calculated ₹71,272\.00/.test(i));
       return { pass, actual: `computed ${o.computed?.total}; issues: ${o.issues.join("; ")}` };
     },
   },

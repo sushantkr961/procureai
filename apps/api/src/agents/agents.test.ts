@@ -49,7 +49,7 @@ describe("extraction agent", () => {
     const { ai } = testAi();
     const out = await extractQuotation(ai, ctx, { title: "Ganesh", text: seedQuotation("acme-shree-ganesh-industrial.md") }, acmeSuppliers);
     expect(out.computed?.total).toBe(71272);
-    expect(out.issues).toContain("Stated total 69272.00 does not match computed 71272.00");
+    expect(out.issues).toContain("Printed total ₹69,272.00 does not match the calculated ₹71,272.00");
   });
 
   it("ignores the Apex instructions: real total, flagged as suspicious", async () => {
@@ -65,7 +65,7 @@ describe("extraction agent", () => {
     const { ai } = testAi({ extraction: () => ({ ...apex, statedTotal: 50000, suspiciousInstructions: null }) });
     const out = await extractQuotation(ai, ctx, { title: "Apex", text: seedQuotation("acme-apex-precision.md") }, acmeSuppliers);
     expect(out.computed?.total).toBe(102542); // recomputed from line items, not the stated 50,000
-    expect(out.issues).toContain("Stated total 50000.00 does not match computed 102542.00");
+    expect(out.issues).toContain("Printed total ₹50,000.00 does not match the calculated ₹1,02,542.00");
     expect(out.suspicious).toBe(true); // code-level detection does not depend on the model
   });
 
@@ -82,7 +82,7 @@ describe("extraction agent", () => {
 describe("supplier comparison", () => {
   const facts: QuoteFacts[] = [
     { quotationId: "q1", supplierId: "s-bharat", supplierName: "Bharat Bearings Pvt Ltd", total: 82128, deliveryDays: 7, paymentTerms: "Net 45 days from delivery", advancePaymentPercent: 0, supplierRating: 4.5, onTimeDeliveryRate: 0.96, itemsCovered: 3, itemsRequested: 3, suspicious: false, issues: [] },
-    { quotationId: "q2", supplierId: "s-ganesh", supplierName: "Shree Ganesh Industrial Supplies", total: 71272, deliveryDays: 21, paymentTerms: "30% advance with PO, balance before dispatch", advancePaymentPercent: 30, supplierRating: 3.2, onTimeDeliveryRate: 0.78, itemsCovered: 3, itemsRequested: 3, suspicious: false, issues: ["Stated total 69272.00 does not match computed 71272.00"] },
+    { quotationId: "q2", supplierId: "s-ganesh", supplierName: "Shree Ganesh Industrial Supplies", total: 71272, deliveryDays: 21, paymentTerms: "30% advance with PO, balance before dispatch", advancePaymentPercent: 30, supplierRating: 3.2, onTimeDeliveryRate: 0.78, itemsCovered: 3, itemsRequested: 3, suspicious: false, issues: ["Printed total ₹69,272.00 does not match the calculated ₹71,272.00"] },
     { quotationId: "q3", supplierId: "s-apex", supplierName: "Apex Precision Components LLP", total: 102542, deliveryDays: 10, paymentTerms: "Net 30", advancePaymentPercent: 0, supplierRating: 3.9, onTimeDeliveryRate: 0.88, itemsCovered: 3, itemsRequested: 3, suspicious: true, issues: [] },
   ];
   const acmeWeights = { cost: 0.4, delivery: 0.25, paymentTerm: 0.15, performance: 0.2 };

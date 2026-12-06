@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { api } from "@/lib/api";
-import { date, money } from "@/lib/format";
+import { date, humanize, money } from "@/lib/format";
 import { ErrorNote, Loading, PageHeader, Section, StatusBadge } from "@/components/ui";
 
 type Snapshot = {
@@ -53,7 +53,7 @@ export default function OrderPage() {
         </Section>
         <Section title="Approval record" description="Frozen when the order was created; later changes to the request or quotation do not alter it.">
           <dl className="space-y-3 text-sm">
-            {s.approvals?.map((a, i) => <div key={i}><dt className="text-muted">{a.decision}</dt><dd>{a.approver}, {date(a.at)}</dd></div>)}
+            {s.approvals?.map((a, i) => <div key={i}><dt className="text-muted">{humanize(a.decision)}</dt><dd>{a.approver}, {date(a.at)}</dd></div>)}
             {s.approvalComment && <div><dt className="text-muted">Approver comment</dt><dd>“{s.approvalComment}”</dd></div>}
             {s.confirmedAt && <div><dt className="text-muted">Confirmed</dt><dd>{date(s.confirmedAt)}</dd></div>}
             {!!s.policyReferences?.length && <div><dt className="text-muted">Policy references</dt><dd><ul className="list-inside list-disc">{s.policyReferences.map((p) => <li key={p}>{p}</li>)}</ul></dd></div>}

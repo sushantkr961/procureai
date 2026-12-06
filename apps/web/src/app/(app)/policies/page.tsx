@@ -124,7 +124,7 @@ export default function PoliciesPage() {
                     <a href={`/api/documents/${d.id}/file`} className="block truncate font-medium hover:text-carbon hover:underline">{d.title}</a>
                     <span className="text-xs text-muted">Added {date(d.createdAt)}</span>
                   </span>
-                  {d.chunkCount ? <span className="shrink-0 text-xs text-muted">{d.chunkCount} passages indexed</span> : <StatusBadge status="RUNNING" />}
+                  {d.chunkCount ? <span className="shrink-0 text-xs text-muted">{d.chunkCount} {d.chunkCount === 1 ? "passage" : "passages"} indexed</span> : <StatusBadge status="RUNNING" />}
                 </li>
               ))}
             </ul>

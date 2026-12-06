@@ -53,6 +53,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
 
   const items = NAV.filter((n) => can(user.role, n.permission));
+  // Hiding a menu item is not enough: someone can still type the URL. The API
+  // refuses the data (403); this shows a clear message instead of an empty page.
+  const section = NAV.find((n) => n.href !== "/" && pathname.startsWith(n.href));
+  const allowed = !section || can(user.role, section.permission);
 
   return (
     <SessionProvider user={user}>
@@ -93,7 +97,15 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </aside>
         <main className="min-w-0 px-4 py-6 md:px-10 md:py-8">
-          <div className="mx-auto max-w-6xl">{children}</div>
+          <div className="mx-auto max-w-6xl">
+            {allowed ? children : (
+              <div className="mx-auto max-w-lg py-16 text-center">
+                <h1 className="text-xl font-semibold">You don&rsquo;t have access to {section!.label.toLowerCase()}</h1>
+                <p className="mt-2 text-muted">Your role ({humanize(user.role)}) can&rsquo;t open this page. Ask your organization admin if you need access.</p>
+                <Link href={items[0]?.href ?? "/"} className="mt-6 inline-block font-medium text-carbon underline">Go to {items[0]?.label ?? "home"}</Link>
+              </div>
+            )}
+          </div>
         </main>
       </div>
     </SessionProvider>

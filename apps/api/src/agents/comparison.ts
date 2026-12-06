@@ -72,7 +72,7 @@ export function creditDays(terms: string | null): number | null {
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
-const fmt = (n: number) => `INR ${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const fmt = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 export function rankQuotations(quotes: QuoteFacts[], rawWeights: Weights, budget: number | null): ComparisonResult {
   const weights = normalizeWeights(rawWeights);

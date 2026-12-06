@@ -6,8 +6,10 @@ import { afterAll, describe, expect, it } from "vitest";
 import { Queue, type Worker } from "bullmq";
 import { bullQueue, redisConnection, startWorker, type WorkflowJob } from "../workflow/queue";
 
-// A separate queue so the test never touches real workflow jobs.
+// Separate queues so the tests never touch real workflow jobs, and so a worker
+// left from one test cannot take the other test's jobs.
 const QUEUE_NAME = "procureai-test-queue";
+const DEFAULT_QUEUE_NAME = "procureai-test-queue-default";
 import { StageError } from "../workflow/graph";
 
 const connection = redisConnection(process.env.REDIS_URL ?? "redis://localhost:6379");
@@ -17,9 +19,11 @@ const queues: { close(): Promise<void> }[] = [];
 afterAll(async () => {
   await Promise.all(workers.map((w) => w.close()));
   await Promise.all(queues.map((q) => q.close()));
-  const admin = new Queue(QUEUE_NAME, { connection });
-  await admin.obliterate({ force: true });
-  await admin.close();
+  for (const name of [QUEUE_NAME, DEFAULT_QUEUE_NAME]) {
+    const admin = new Queue(name, { connection });
+    await admin.obliterate({ force: true });
+    await admin.close();
+  }
 });
 
 const waitFor = async (check: () => boolean, ms = 15_000) => {
@@ -68,7 +72,7 @@ describe("workflow queue", () => {
   });
 
   it("the default queue enqueues with retries configured", async () => {
-    const q = bullQueue(connection, QUEUE_NAME);
+    const q = bullQueue(connection, DEFAULT_QUEUE_NAME);
     queues.push(q);
     const seen: string[] = [];
     const worker = startWorker(
@@ -77,7 +81,7 @@ describe("workflow queue", () => {
         if (job.kind === "index_document") seen.push(job.documentId);
       },
       2,
-      QUEUE_NAME,
+      DEFAULT_QUEUE_NAME,
     );
     workers.push(worker);
     await q.enqueue({ kind: "index_document", organizationId: "o", documentId: "doc-1" });

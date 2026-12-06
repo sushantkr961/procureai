@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, FileText, ShieldAlert, Sparkles, Upload } from "lucide-react";
 import type { PurchaseRequestAction } from "@procureai/shared";
@@ -228,6 +228,19 @@ function AiReview({ pr }: { pr: PurchaseRequestDetail }) {
     // Poll while the background worker is busy.
     refetchInterval: (q) => (q.state.data && ["QUEUED", "RUNNING"].includes(q.state.data.status) ? 1500 : false),
   });
+  // When the run moves to a new status (e.g. RUNNING -> AWAITING_APPROVAL), the
+  // worker has also changed the request status, the documents and the extracted
+  // quotations, so reload those too instead of showing stale "Not read yet".
+  const runStatus = run.data?.status;
+  const lastStatus = useRef(runStatus);
+  useEffect(() => {
+    if (lastStatus.current && runStatus && lastStatus.current !== runStatus) {
+      qc.invalidateQueries({ queryKey: ["request", pr.id] });
+      qc.invalidateQueries({ queryKey: ["documents", pr.id] });
+      qc.invalidateQueries({ queryKey: ["quotations", pr.id] });
+    }
+    lastStatus.current = runStatus;
+  }, [runStatus, pr.id, qc]);
   const start = useMutation({
     mutationFn: () => api.post<WorkflowRun>(`/purchase-requests/${pr.id}/workflows`),
     onSuccess: () => qc.invalidateQueries(),

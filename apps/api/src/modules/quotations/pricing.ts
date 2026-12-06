@@ -48,6 +48,9 @@ export interface TotalsCheck {
   issues: string[];
 }
 
+const LABELS = { subtotal: "subtotal", taxAmount: "tax", total: "total" } as const;
+const rupees = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
 /**
  * Compares totals printed on a document with the recomputed ones.
  * Differences under 1 rupee are treated as rounding.
@@ -58,7 +61,7 @@ export function checkStatedTotals(lines: PricedLine[], stated: Partial<Totals>):
   for (const key of ["subtotal", "taxAmount", "total"] as const) {
     const value = stated[key];
     if (value != null && Math.abs(value - computed[key]) >= 1) {
-      issues.push(`Stated ${key} ${value.toFixed(2)} does not match computed ${computed[key].toFixed(2)}`);
+      issues.push(`Printed ${LABELS[key]} ${rupees(value)} does not match the calculated ${rupees(computed[key])}`);
     }
   }
   return { computed, issues };

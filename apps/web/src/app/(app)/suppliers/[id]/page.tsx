@@ -34,7 +34,7 @@ export default function SupplierPage() {
           <div><dt className="text-muted">Payment terms</dt><dd className="font-medium">{d.defaultPaymentTerm ?? "—"}</dd></div>
           <div><dt className="text-muted">Products</dt><dd>{d.products.join(", ") || "—"}</dd></div>
         </dl>
-        <Section title="Quotation history" description={`${d.stats.quotationCount} quotations, ${d.stats.purchaseOrderCount} purchase orders, average ${money(d.stats.averageQuotationTotal)}.`}>
+        <Section title="Quotation history" description={`${d.stats.quotationCount} ${d.stats.quotationCount === 1 ? "quotation" : "quotations"}, ${d.stats.purchaseOrderCount} ${d.stats.purchaseOrderCount === 1 ? "purchase order" : "purchase orders"}, average ${money(d.stats.averageQuotationTotal)}.`}>
           {d.recentQuotations.length === 0 ? <p className="text-muted">No quotations from this supplier yet.</p> : (
             <Table>
               <thead><tr><Th>Received</Th><Th className="text-right">Total</Th><Th>Delivery</Th><Th>Payment</Th><Th /></tr></thead>

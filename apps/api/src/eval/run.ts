@@ -6,7 +6,8 @@
  * Output: docs/evaluation/results-<provider>.md and .json
  */
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { loadEnv } from "../config/env";
 import { createAiClient } from "../ai";
 import { estimateCostUsd } from "../ai/client";
@@ -87,7 +88,8 @@ export function toMarkdown(r: Awaited<ReturnType<typeof runEvaluation>>, at = ne
 }
 
 // CLI
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compare as URLs so paths with spaces (e.g. "KINGSTON 1") match.
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const result = await runEvaluation();
   const dir = join(import.meta.dirname, "../../../../docs/evaluation");
   mkdirSync(dir, { recursive: true });

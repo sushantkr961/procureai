@@ -33,7 +33,7 @@ describe("quotation pricing", () => {
   it("flags a printed total that does not add up", () => {
     const check = checkStatedTotals(shreeGanesh, { subtotal: 60400, taxAmount: 10872, total: 69272 });
     expect(check.computed.total).toBe(71272);
-    expect(check.issues).toEqual(["Stated total 69272.00 does not match computed 71272.00"]);
+    expect(check.issues).toEqual(["Printed total ₹69,272.00 does not match the calculated ₹71,272.00"]);
   });
 
   it("accepts totals that match", () => {

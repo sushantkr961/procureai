@@ -105,7 +105,7 @@ describe("workflow on Postgres", () => {
     expect(Number(apex.total)).toBe(102542);
     expect(apex.suspiciousContent).toBe(true);
     const ganesh = quotes.find((q) => q.supplier.name.startsWith("Shree"))!;
-    expect(ganesh.extractionIssues.join(" ")).toMatch(/does not match computed 71272/);
+    expect(ganesh.extractionIssues.join(" ")).toMatch(/does not match the calculated ₹71,272/);
 
     await service.decide(orgId, actors.approver!, started.id, { decision: "approve", comment: "OK" });
     const waiting = await service.get(orgId, actors.pm!, started.id);

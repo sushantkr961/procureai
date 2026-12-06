@@ -35,8 +35,22 @@ export function prismaPurchaseOrderService(prisma: PrismaClient): PurchaseOrderS
     async get(orgId, id) {
       const p = await prisma.purchaseOrder.findFirst({ where: { id, organizationId: orgId }, include });
       if (!p) throw notFound("Purchase order not found");
-      // The snapshot is the frozen record of what was approved.
-      return { id: p.id, number: p.number, status: p.status, total: Number(p.total), currency: p.currency, supplier: p.supplier, purchaseRequest: p.purchaseRequest, snapshot: p.snapshot, createdAt: p.createdAt.toISOString() };
+      // The snapshot is the frozen record of what was approved. Orders created by
+      // the workflow store the approver's comment but not their name, so add the
+      // approvals recorded before the order was created (later ones are ignored).
+      let snapshot = (p.snapshot ?? {}) as Record<string, unknown>;
+      if (!Array.isArray(snapshot.approvals)) {
+        const approvals = await prisma.approval.findMany({
+          where: { organizationId: orgId, purchaseRequestId: p.purchaseRequestId, createdAt: { lte: p.createdAt } },
+          include: { approver: { select: { name: true } } },
+          orderBy: { createdAt: "asc" },
+        });
+        snapshot = {
+          ...snapshot,
+          approvals: approvals.map((a) => ({ approver: a.approver.name, decision: a.decision, at: a.createdAt.toISOString(), overrodeAi: a.overrodeAi })),
+        };
+      }
+      return { id: p.id, number: p.number, status: p.status, total: Number(p.total), currency: p.currency, supplier: p.supplier, purchaseRequest: p.purchaseRequest, snapshot, createdAt: p.createdAt.toISOString() };
     },
   };
 }

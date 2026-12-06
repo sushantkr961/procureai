@@ -267,7 +267,12 @@ export function WorkflowPanel({ run, budget }: { run: WorkflowRun; budget: numbe
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <StatusBadge status={run.status} />
+          {/* The run status stays AWAITING_APPROVAL at both human steps; name the one it is on. */}
+          {run.status === "AWAITING_APPROVAL" && run.stages.some((st) => st.name === "confirm_po" && st.status === "RUNNING") ? (
+            <Badge tone="warn">Waiting for procurement to confirm</Badge>
+          ) : (
+            <StatusBadge status={run.status} />
+          )}
           {(run.status === "QUEUED" || run.status === "RUNNING") && <span className="text-sm text-muted">The AI is working; this updates automatically.</span>}
         </div>
         {run.allowedActions.includes("retry") && (
