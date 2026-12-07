@@ -32,7 +32,7 @@ export function PlatformAdmin({ name, onSignOut }: { name: string; onSignOut: ()
     <div className="mx-auto max-w-6xl px-4 py-8 md:px-10">
       <PageHeader
         title="Organizations"
-        description={`Signed in as ${name}, platform admin. You see how each organization uses ProcureAI, not its purchase data.`}
+        description={`Signed in as ${name}. You see how each organization uses ProcureAI, not its purchase data.`}
         actions={<Button variant="secondary" onClick={onSignOut}><LogOut className="h-4 w-4" aria-hidden /> Sign out</Button>}
       />
       <Section title="Tenants" description="AI figures cover the last 30 days.">

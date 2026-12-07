@@ -108,8 +108,11 @@ export function memoryData() {
     },
     async saveStage(runId, name, patch) {
       const s = state.stages.get(runId)!.find((x) => x.name === name)!;
-      const { started: _s, finished: _f, ...rest } = patch;
+      const { started, finished, ...rest } = patch;
       Object.assign(s, rest);
+      // Same as the Prisma version: stamp start and finish times.
+      if (started) Object.assign(s, { startedAt: new Date().toISOString(), finishedAt: null });
+      if (finished) s.finishedAt = new Date().toISOString();
     },
     async recordApproval(input) {
       state.approvals.push(input);

@@ -88,17 +88,20 @@ function defaultPolicy(req: JsonRequest) {
 }
 
 function defaultAssistant(req: JsonRequest) {
+  // Like a real model: search the knowledge base first, then answer from what came back.
   const hasResults = req.prompt.includes("Tool results so far:");
-  if (!hasResults && /polic|rule|allowed|threshold|advance|quotation/i.test(req.prompt)) {
+  if (!hasResults) {
     const question = /Question: (.*)/.exec(req.prompt)?.[1] ?? "procurement policy";
     return { type: "tool", tool: "search_policies", inputJson: JSON.stringify({ query: question, limit: 3 }), answer: null, sources: [] };
   }
   const sources = [...req.prompt.matchAll(/"source":"([^"]+)"/g)].map((m) => m[1]!);
+  const firstText = /"text":"((?:[^"\\]|\\.)*)"/.exec(req.prompt)?.[1];
+  const passage = firstText ? JSON.parse(`"${firstText}"`).replace(/\s+/g, " ").trim().slice(0, 240) : null;
   return {
     type: "answer",
     tool: null,
     inputJson: null,
-    answer: sources.length ? `According to ${sources[0]}, see the cited passage.` : "I could not find this in the available data.",
+    answer: sources.length ? `According to ${sources[0]}: ${passage ?? "see the cited passage."}` : "I could not find this in the available data.",
     sources: [...new Set(sources)].slice(0, 3),
   };
 }

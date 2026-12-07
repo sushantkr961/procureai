@@ -69,12 +69,15 @@ export type TransitionResult =
   | { ok: true; next: PurchaseRequestStatus }
   | { ok: false; status: 403 | 409 | 400; code: string; message: string };
 
+/** "send_for_approval" → "send for approval"; "AWAITING_APPROVAL" → "awaiting approval". */
+const words = (s: string) => s.replaceAll("_", " ").toLowerCase();
+
 export function decideTransition(ctx: TransitionContext): TransitionResult {
   const rule = RULES[ctx.action];
   const isRequester = ctx.actor.id === ctx.requesterId;
 
   if (!rule.roles.includes(ctx.actor.role)) {
-    return { ok: false, status: 403, code: "FORBIDDEN", message: `Your role cannot ${ctx.action.replace("_", " ")}` };
+    return { ok: false, status: 403, code: "FORBIDDEN", message: `Your role cannot ${words(ctx.action)}` };
   }
   if (rule.requesterOnly && !isRequester) {
     return { ok: false, status: 403, code: "FORBIDDEN", message: "Only the requester can do this" };
@@ -92,7 +95,7 @@ export function decideTransition(ctx: TransitionContext): TransitionResult {
       ok: false,
       status: 409,
       code: "INVALID_TRANSITION",
-      message: `Cannot ${ctx.action.replace("_", " ")} a request that is ${ctx.current}`,
+      message: `Cannot ${words(ctx.action)} a request that is ${words(ctx.current)}`,
     };
   }
   if (rule.commentRequired && !ctx.comment?.trim()) {

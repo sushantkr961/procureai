@@ -15,8 +15,9 @@ export interface ChunkOptions {
 }
 
 export function chunkText(text: string, opts: ChunkOptions = {}): Chunk[] {
-  const maxChars = opts.maxChars ?? 900;
-  const overlap = opts.overlapChars ?? 120;
+  const maxChars = Math.max(50, opts.maxChars ?? 900);
+  // The overlap must be smaller than a chunk, or splitting never moves forward.
+  const overlap = Math.min(Math.max(0, opts.overlapChars ?? 120), Math.floor(maxChars / 2));
   const lines = text.replace(/\r\n/g, "\n").split("\n");
 
   // 1. Group lines into sections by markdown heading.

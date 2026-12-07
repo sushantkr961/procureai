@@ -194,10 +194,13 @@ export function prismaPurchaseRequestService(prisma: PrismaClient): PurchaseRequ
       if (!can(actor.role, "pr:create")) throw forbidden();
       const year = new Date().getFullYear();
 
-      // The number is unique per organization; retry if two requests race for it.
+      // The number is unique per organization. A transaction-level advisory lock
+      // per organization makes concurrent requests take numbers one at a time;
+      // the retry on a duplicate stays as a safety net.
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
           const pr = await prisma.$transaction(async (tx) => {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pr-number:${orgId}`}))`;
             const last = await tx.purchaseRequest.findFirst({
               where: { organizationId: orgId, number: { startsWith: `PR-${year}-` } },
               orderBy: { number: "desc" },

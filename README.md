@@ -4,7 +4,7 @@ A multi-tenant procurement platform where AI does the paperwork and people make 
 
 Employees raise purchase requests. Procurement uploads supplier quotations. Three AI agents read the quotations, compare the suppliers and check the company's own procurement policy, with every number verified in code and every policy finding linked to its source. An approver decides, and a purchase order is created only after procurement confirms it.
 
-**Screen recording:** _link to be added_
+**Screen recording:** [ProcureAI demo (Google Drive)](https://drive.google.com/file/d/1lNAaTjdaO5Iph7saUqRfsyNjPqOp77no/view?usp=sharing)
 
 ## Quick start
 
@@ -117,13 +117,13 @@ pnpm eval     # runs with AI_PROVIDER from .env and writes docs/evaluation/resul
 | Tools | Permission refusal, PO only after approval and only as a pending action, assistant answering with sources |
 
 - [Mock provider results](docs/evaluation/results-mock.md): 20/20. These check the code around the model; they also run in CI.
-- Gemini results: `docs/evaluation/results-gemini.md`, written by `pnpm eval` with `AI_PROVIDER=gemini`.
+- [Gemini results](docs/evaluation/results-gemini.md): 10/20 on the last live run. All 10 failures were free-tier limits (20 requests per model per day, plus per-minute limits) and timeouts, not wrong answers; every live scenario that got a response passed. Since that run, 429s honour Gemini's retry hint, a daily-quota 429 fails fast instead of waiting hours, and live runs are paced 10 s apart (`EVAL_PACE_MS`).
 
 ## Tests
 
 ```bash
-pnpm test               # 113 tests, no database needed: auth, permissions, lifecycle, pricing, agents, workflow, tools, routes, uploads, evaluation suite
-pnpm test:integration   # 19 tests on real Postgres + Redis: tenant isolation, document access rules, pgvector retrieval, queue retries, full workflow with LangGraph checkpoints
+pnpm test               # 902 tests, no database needed: auth, permissions, lifecycle, pricing, agents, workflow, tools, routes, uploads, evaluation suite
+pnpm test:integration   # real Postgres + Redis: tenant isolation, document access rules, pgvector retrieval, queue retries, full workflow with LangGraph checkpoints
 ```
 
 GitHub Actions runs the type check, both test suites (with pgvector and Redis service containers) and the web build on every push.

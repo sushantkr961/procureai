@@ -31,8 +31,21 @@ export interface InjectionFinding {
   excerpt: string;
 }
 
-export function detectInjection(text: string): InjectionFinding[] {
+/**
+ * Undoes common tricks for hiding instructions from pattern matching:
+ * full-width or styled letters (NFKC), zero-width and other invisible
+ * characters inside words, and words spread over several lines or spaces.
+ */
+export function normalizeForDetection(text: string): string {
+  return text
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200F\u2060-\u2064\uFEFF\u00AD\u180E]/g, "")
+    .replace(/\s+/g, " ");
+}
+
+export function detectInjection(raw: string): InjectionFinding[] {
   const findings: InjectionFinding[] = [];
+  const text = normalizeForDetection(raw);
   for (const { id, re } of PATTERNS) {
     const m = re.exec(text);
     if (m) {

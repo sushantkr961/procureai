@@ -268,6 +268,8 @@ export function prismaProcurementData(prisma: PrismaClient): ProcurementData {
       for (let attempt = 0; ; attempt++) {
         try {
           return await prisma.$transaction(async (tx) => {
+            // One number at a time per organization (see purchase request numbers).
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`po-number:${i.orgId}`}))`;
             const q = await tx.quotation.findFirstOrThrow({ where: { id: i.quotationId, organizationId: i.orgId, purchaseRequestId: i.prId } });
             const last = await tx.purchaseOrder.findFirst({
               where: { organizationId: i.orgId, number: { startsWith: `PO-${year}-` } },

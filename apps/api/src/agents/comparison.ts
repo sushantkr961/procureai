@@ -56,7 +56,10 @@ export interface ComparisonResult {
   withinBudget: boolean | null;
 }
 
-export function normalizeWeights(w: Weights): Weights {
+export function normalizeWeights(raw: Weights): Weights {
+  // A negative weight would reward the worse supplier; treat it as zero.
+  const pos = (n: number) => (Number.isFinite(n) && n > 0 ? n : 0);
+  const w = { cost: pos(raw.cost), delivery: pos(raw.delivery), paymentTerm: pos(raw.paymentTerm), performance: pos(raw.performance) };
   const sum = w.cost + w.delivery + w.paymentTerm + w.performance;
   if (!(sum > 0)) return { cost: 0.25, delivery: 0.25, paymentTerm: 0.25, performance: 0.25 };
   return { cost: w.cost / sum, delivery: w.delivery / sum, paymentTerm: w.paymentTerm / sum, performance: w.performance / sum };

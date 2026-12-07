@@ -8,11 +8,29 @@ export interface GeminiOptions {
   timeoutMs: number;
 }
 
+/**
+ * Gemini's 429 body carries a RetryInfo hint such as "retryDelay": "37s".
+ * Waiting that long avoids burning retries inside the same quota window;
+ * without a hint we wait 15 s, roughly a quarter of a per-minute window.
+ */
+export function retryDelayMs(message: string): number {
+  const m = /retryDelay"?\s*:\s*"?(\d+(?:\.\d+)?)s/i.exec(message);
+  return m ? Math.ceil(Number(m[1]) * 1000) + 500 : 15_000;
+}
+
 /** Translates SDK/HTTP failures into AiError so retry logic stays provider-neutral. */
 export function toAiError(err: unknown): AiError {
   if (err instanceof AiError) return err;
   if (err instanceof ApiError) {
-    if (err.status === 429) return new AiError("RATE_LIMITED", "Gemini rate limit reached", true, 5_000);
+    if (err.status === 429) {
+      // A daily quota will not recover within any sensible retry window, so
+      // fail fast instead of sleeping for hours on the server's retry hint.
+      const delay = retryDelayMs(err.message);
+      if (/PerDay/i.test(err.message) || delay > 120_000) {
+        return new AiError("RATE_LIMITED", "Gemini daily quota exhausted", false);
+      }
+      return new AiError("RATE_LIMITED", "Gemini rate limit reached", true, delay);
+    }
     if (err.status === 408 || err.status === 504) return new AiError("TIMEOUT", "Gemini timed out", true);
     if (err.status >= 500) return new AiError("PROVIDER_UNAVAILABLE", `Gemini returned ${err.status}`, true);
     if (err.status === 400 && /safety|blocked/i.test(err.message)) return new AiError("BLOCKED", "Request blocked by provider safety filters", false);

@@ -30,13 +30,27 @@ export interface EvalRow {
 
 export async function runEvaluation(env = loadEnv()) {
   const usage = memoryUsage();
-  const ai = createAiClient(env, usage.recorder);
+  // Live runs can take minutes, so every model attempt is echoed as it happens.
+  const live = env.AI_PROVIDER === "gemini";
+  const recorder: typeof usage.recorder = {
+    record: async (e) => {
+      if (live) console.log(`    ${e.agent}: ${e.success ? "ok" : (e.errorCode ?? "failed")} in ${(e.latencyMs / 1000).toFixed(1)}s`);
+      return usage.recorder.record(e);
+    },
+  };
+  const ai = createAiClient(env, recorder);
   const ctx = await buildContext(ai);
   const rows: EvalRow[] = [];
 
-  for (const s of SCENARIOS) {
+  // Free-tier Gemini allows only a few requests per minute, so live runs are
+  // paced between scenarios. Override with EVAL_PACE_MS (0 disables it).
+  const paceMs = Number(process.env.EVAL_PACE_MS ?? (env.AI_PROVIDER === "gemini" ? 10_000 : 0));
+
+  for (const [i, s] of SCENARIOS.entries()) {
+    if (i > 0 && paceMs > 0) await new Promise((r) => setTimeout(r, paceMs));
     const before = usage.entries.length;
     const started = Date.now();
+    if (live) console.log(`[${i + 1}/${SCENARIOS.length}] ${s.id} ${s.title}`);
     let row: Pick<EvalRow, "pass" | "actual" | "error">;
     try {
       row = await s.run(ctx);
@@ -57,6 +71,7 @@ export async function runEvaluation(env = loadEnv()) {
       completionTokens,
       costUsd: calls.reduce((n, c) => n + c.estimatedCostUsd, 0),
     });
+    if (live) console.log(`    -> ${row.pass ? "PASS" : "FAIL"} after ${((Date.now() - started) / 1000).toFixed(1)}s`);
   }
   return { provider: env.AI_PROVIDER, model: env.AI_PROVIDER === "gemini" ? env.GEMINI_CHAT_MODEL : "mock", rows };
 }
